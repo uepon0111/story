@@ -364,9 +364,6 @@ export function App() {
     allFinishedMsg: jp
       ? "全話の再生が終了しました"
       : "Finished playing all episodes",
-    continuousHint: jp
-      ? "押すと、第1話から最後の話まで連続で再生します。各話の音声（ボイスと効果音）は話ごとに読み込んで1本にまとめられ、次の話の音声は前の話の再生中に先読みします。音声のない・取得できない行は短い間隔でスキップします（BGMは含みません）。画面を消したり他のアプリを開いたりしても再生は続きます。"
-      : "Plays every episode in order, from the first to the last. Each episode's audio (voices and sound effects) is loaded and merged into a single track, and the next episode's audio is preloaded while the current one plays. Lines with no audio, or whose audio cannot be loaded, are skipped after a short pause (BGM not included). Playback continues even if you turn off the screen or switch apps.",
   };
 
   const toggleFav = (s: Story) =>
@@ -994,7 +991,6 @@ type ReaderT = {
   playFromLine: string;
   loadingNextEp: string;
   allFinishedMsg: string;
-  continuousHint: string;
 };
 
 type AutoStatus = "idle" | "loading" | "playing" | "paused" | "finished";
@@ -3426,6 +3422,7 @@ function ContinuousReader({
               </button>
             </div>
           )}
+          {autoActive && (
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--dim)]">
             {autoActive && curEp != null && (
               <span className="font-bold text-[var(--accent-strong)]">
@@ -3442,8 +3439,8 @@ function ContinuousReader({
                   ` · ${jp ? "全体" : "Overall"} ${globalLinePos} / ${totalLines}（${overallPct}%）`}
               </span>
             )}
-            {status === "idle" && <span>{t.continuousHint}</span>}
           </div>
+          )}
           {autoActive && totalLines > 0 && (
             <div
               className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-soft)]"
@@ -3582,14 +3579,6 @@ function ContinuousEpisodeSection({
         className="overflow-hidden rounded-[var(--radius)] shadow-sm ring-1 ring-[var(--border)]"
         style={{ background: meta ? meta.soft : "var(--surface-soft)" }}
       >
-        {episode.imageUrl && (
-          <Thumb
-            src={episode.imageUrl}
-            alt=""
-            className="h-28 w-full object-cover sm:h-36"
-            tint={meta ? meta.soft : "var(--surface-soft)"}
-          />
-        )}
         <div className="px-5 py-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
