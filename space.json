@@ -1,0 +1,9 @@
+{
+  "description": "A Project Sekai story browser for event stories and unit stories, with full story text, JP/EN switching, sorting, and favorites.",
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [],
+  "name": "プロジェクトセカイ ストーリー",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "puroziekutosekai-sutori"
+}

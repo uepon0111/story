@@ -1,0 +1,28 @@
+# 依存関係・ビルド成果物
+node_modules/
+.bun-cache/
+client/dist/
+client/dist-cvm/
+server/dist/
+
+# 実行時データ（お気に入りDB・画像/音声キャッシュ）
+app.db
+app.db-shm
+app.db-wal
+blobs/
+
+# TypeScript ビルド情報
+*.tsbuildinfo
+.tsbuildinfo*
+
+# 環境・OS
+.env
+.env.*
+.DS_Store
+
+# Muse ランタイム生成物
+.harness/
+audits/
+icon.png
+icon.jpg
+icon.webp
