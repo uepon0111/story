@@ -16,6 +16,7 @@ ImageOff,
 Library,
 List,
 Loader2,
+LocateFixed,
 Pause,
 Play,
 RotateCcw,
@@ -544,9 +545,6 @@ export function App() {
     playLine: jp ? "このセリフを再生" : "Play this line",
     stopLine: jp ? "再生を止める" : "Stop playback",
     audioLabel: jp ? "音声再生" : "Audio playback",
-    autoHint: jp
-      ? "押すと、まずこの話の音声（ボイスと効果音）をすべて読み込んで1本の音声にまとめてから、シナリオの順番に再生を開始します。音声のない・取得できない行は短い間隔でスキップします（BGMは含みません）。画面を消したり他のアプリを開いたりしても再生は続きます。"
-      : "On tap, all of this episode's audio (voices and sound effects) is loaded first and merged into a single track, then playback starts in scenario order. Lines with no audio, or whose audio cannot be loaded, are skipped after a short pause (BGM not included). Playback continues even if you turn off the screen or switch apps.",
     watchAll: jp ? "全話連続で見る" : "Watch all episodes",
     playAll: jp ? "全話連続再生" : "Play all episodes",
     epList: jp ? "話一覧" : "Episodes",
@@ -1177,7 +1175,6 @@ type ReaderT = {
   playLine: string;
   stopLine: string;
   audioLabel: string;
-  autoHint: string;
   watchAll: string;
   playAll: string;
   epList: string;
@@ -1363,6 +1360,13 @@ function Reader({
   const [status, setStatusState] = useState<AutoStatus>("idle");
   const [currentTl, setCurrentTlState] = useState<number | null>(null);
   const [currentLine, setCurrentLine] = useState<number | null>(null);
+  // Auto-follow: while auto-play runs, the current line is scrolled
+  // into view. A manual scroll turns follow off; the "back to reading
+  // position" button in the control bar turns it back on.
+  const [follow, setFollow] = useState(true);
+  // Time of the last programmatic scroll, so the manual-scroll
+  // detector does not mistake our own smooth scroll for the user's.
+  const lastProgrammaticScrollRef = useRef(0);
   const [currentKind, setCurrentKind] = useState<"talk" | "se" | null>(null);
   const [busy, setBusy] = useState(false);
   const [singleLine, setSingleLine] = useState<number | null>(null);
@@ -1838,6 +1842,7 @@ function Reader({
 
   const startAuto = (fromIdx: number) => {
     if (timeline.length === 0) return;
+    setFollow(true);
     const seq = ++seqRef.current;
     const el = getEl();
     if (!el) return;
@@ -1933,6 +1938,7 @@ function Reader({
       }
     }
     setStatus("idle");
+    setFollow(true);
     setCurrentTl(null);
     setCurrentLine(null);
     setCurrentKind(null);
@@ -2052,6 +2058,7 @@ function Reader({
   // memory stays bounded to roughly one episode of audio at a time.
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    setFollow(true);
     seqRef.current++;
     modeRef.current = null;
     singleEndRef.current = null;
@@ -2136,15 +2143,41 @@ function Reader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, episodeKey]);
 
-  // Keep the currently playing line visible during auto-play.
+  // Keep the currently playing line visible during auto-play, but
+  // only while follow is on.
   useEffect(() => {
     if (currentLine == null) return;
     if (status !== "playing" && status !== "paused") return;
+    if (!follow) return;
+    lastProgrammaticScrollRef.current = Date.now();
     lineRefs.current[currentLine]?.scrollIntoView({
       behavior: "smooth",
       block: "center",
     });
-  }, [currentLine, status]);
+  }, [currentLine, status, follow]);
+
+  // A manual scroll during auto-play turns follow off. Programmatic
+  // scrolls (our own scrollIntoView, smooth, ~1s) are ignored.
+  useEffect(() => {
+    if (status !== "playing" && status !== "paused") return;
+    if (!follow) return;
+    const onScroll = () => {
+      if (Date.now() - lastProgrammaticScrollRef.current < 900) return;
+      setFollow(false);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [status, follow]);
+
+  const jumpToCurrentLine = () => {
+    setFollow(true);
+    if (currentLine == null) return;
+    lastProgrammaticScrollRef.current = Date.now();
+    lineRefs.current[currentLine]?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  };
 
   const speakerMeta = useMemo(() => {
     const map = new Map<string, { color: string; characterId: number | null }>();
@@ -2366,6 +2399,7 @@ function Reader({
                   >
                     <Square size={15} /> {t.stop}
                   </button>
+                  <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     aria-label={t.prevLine}
@@ -2399,8 +2433,20 @@ function Reader({
                   >
                     <RotateCcw size={15} /> {t.replay}
                   </button>
+                  {!follow && currentLine != null && (
+                    <button
+                      type="button"
+                      onClick={jumpToCurrentLine}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
+                    >
+                      <LocateFixed size={15} />{" "}
+                      {jp ? "読み上げ位置に戻る" : "Back to reading position"}
+                    </button>
+                  )}
+                  </div>
                 </div>
               )}
+              {((autoActive && currentTl != null) || status === "finished") && (
               <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--dim)]">
                 {autoActive && currentTl != null && (
                   <span className="font-bold text-[var(--accent-strong)]">
@@ -2422,10 +2468,8 @@ function Reader({
                       : "Played to the end of this episode. Use the button below for the next episode."}
                   </span>
                 )}
-                {status === "idle" && singleLine == null && (
-                  <span>{t.autoHint}</span>
-                )}
               </div>
+              )}
             </div>
 
             <div className="mt-5 space-y-4">
@@ -2658,6 +2702,13 @@ function ContinuousReader({
     current: string;
   } | null>(null);
   const [epListOpen, setEpListOpen] = useState(false);
+  // Auto-follow: while auto-play runs, the current line is scrolled
+  // into view. A manual scroll turns follow off; the "back to reading
+  // position" button in the control bar turns it back on.
+  const [follow, setFollow] = useState(true);
+  // Time of the last programmatic scroll, so the manual-scroll
+  // detector does not mistake our own smooth scroll for the user's.
+  const lastProgrammaticScrollRef = useRef(0);
 
   const setMediaSessionState = (s: AutoStatus) => {
     try {
@@ -3115,6 +3166,7 @@ function ContinuousReader({
   };
 
   const startPlayback = (ep: number, tl: number) => {
+    setFollow(true);
     const data = dataRef.current[ep];
     if (!data || data.timeline.length === 0) return;
     const seq = ++seqRef.current;
@@ -3208,6 +3260,7 @@ function ContinuousReader({
     }
     posRef.current = null;
     setStatus("idle");
+    setFollow(true);
     setCurEp(null);
     setCurTl(null);
     setCurLine(null);
@@ -3246,6 +3299,7 @@ function ContinuousReader({
 
   const jumpToEpisode = (ep: number) => {
     setEpListOpen(false);
+    lastProgrammaticScrollRef.current = Date.now();
     sectionRefs.current.get(ep)?.scrollIntoView({
       behavior: "smooth",
       block: "start",
@@ -3314,14 +3368,39 @@ function ContinuousReader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, curEp]);
 
-  // Keep the currently playing line visible.
+  // Keep the currently playing line visible, but only while
+  // follow is on.
   useEffect(() => {
     if (curEp == null || curLine == null) return;
     if (status !== "playing" && status !== "paused") return;
+    if (!follow) return;
+    lastProgrammaticScrollRef.current = Date.now();
     lineElRefs.current
       .get(`${curEp}:${curLine}`)
       ?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [curEp, curLine, status]);
+  }, [curEp, curLine, status, follow]);
+
+  // A manual scroll during auto-play turns follow off. Programmatic
+  // scrolls (our own scrollIntoView, smooth, ~1s) are ignored.
+  useEffect(() => {
+    if (status !== "playing" && status !== "paused") return;
+    if (!follow) return;
+    const onScroll = () => {
+      if (Date.now() - lastProgrammaticScrollRef.current < 900) return;
+      setFollow(false);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [status, follow]);
+
+  const jumpToCurrentLine = () => {
+    setFollow(true);
+    if (curEp == null || curLine == null) return;
+    lastProgrammaticScrollRef.current = Date.now();
+    lineElRefs.current
+      .get(`${curEp}:${curLine}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   // Full cleanup on unmount.
   useEffect(
@@ -3397,14 +3476,6 @@ function ContinuousReader({
             <span className="truncate">{story.title}</span>
           </button>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={epListOpen}
-              onClick={() => setEpListOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
-            >
-              <List size={16} /> {t.epList}
-            </button>
             <FavButton
               active={isFav}
               label={jp ? "お気に入り" : "Favorite"}
@@ -3412,35 +3483,6 @@ function ContinuousReader({
             />
           </div>
         </div>
-
-        {epListOpen && (
-          <ol className="mt-3 space-y-1.5 rounded-[var(--radius)] bg-[var(--surface)] p-3 shadow-sm ring-1 ring-[var(--border)]">
-            {story.episodes.map((ep, i) => (
-              <li key={ep.scenarioId}>
-                <button
-                  type="button"
-                  onClick={() => jumpToEpisode(i)}
-                  aria-current={curEp === i ? "true" : undefined}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${
-                    curEp === i
-                      ? "bg-[var(--surface-soft)] font-bold text-[var(--accent-strong)]"
-                      : "hover:bg-[var(--surface-soft)]"
-                  }`}
-                >
-                  <span className="w-14 shrink-0 text-xs font-bold text-[var(--dim)]">
-                    {ep.label ?? (jp ? `第${ep.episodeNo}話` : `Ep. ${ep.episodeNo}`)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{ep.title}</span>
-                  {curEp === i && autoActive && (
-                    <span className="shrink-0 text-xs font-bold">
-                      {status === "playing" ? (jp ? "再生中" : "Playing") : (jp ? "一時停止中" : "Paused")}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
 
         <div
           className="mt-4 rounded-[var(--radius)] px-5 py-4"
@@ -3585,6 +3627,7 @@ function ContinuousReader({
               >
                 <Square size={15} /> {t.stop}
               </button>
+              <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 aria-label={t.prevLine}
@@ -3614,6 +3657,17 @@ function ContinuousReader({
               >
                 <RotateCcw size={15} /> {t.replay}
               </button>
+              {!follow && curEp != null && curLine != null && (
+                <button
+                  type="button"
+                  onClick={jumpToCurrentLine}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
+                >
+                  <LocateFixed size={15} />{" "}
+                  {jp ? "読み上げ位置に戻る" : "Back to reading position"}
+                </button>
+              )}
+              </div>
             </div>
           )}
           {autoActive && (
@@ -3649,6 +3703,53 @@ function ContinuousReader({
                 style={{ width: `${overallPct}%` }}
               />
             </div>
+          )}
+          {/* 話一覧：再生ボタンと同じ固定バーに入れる。行は役割ごと
+              （再生操作／話一覧）に分け、狭い画面では行ごと折り返す。 */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+            <button
+              type="button"
+              aria-expanded={epListOpen}
+              onClick={() => setEpListOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
+            >
+              <List size={16} /> {t.epList}
+            </button>
+            {curEp != null && (
+              <span className="text-[13px] text-[var(--dim)]">
+                {jp
+                  ? `第${curEp + 1}話 / 全${episodeCount}話`
+                  : `Episode ${curEp + 1} / ${episodeCount}`}
+              </span>
+            )}
+          </div>
+          {epListOpen && (
+            <ol className="mt-3 max-h-[50vh] space-y-1.5 overflow-y-auto rounded-[var(--radius)] bg-[var(--surface-soft)] p-3 ring-1 ring-[var(--border)]">
+              {story.episodes.map((ep, i) => (
+                <li key={ep.scenarioId}>
+                  <button
+                    type="button"
+                    onClick={() => jumpToEpisode(i)}
+                    aria-current={curEp === i ? "true" : undefined}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${
+                      curEp === i
+                        ? "bg-[var(--surface)] font-bold text-[var(--accent-strong)]"
+                        : "hover:bg-[var(--surface)]"
+                    }`}
+                  >
+                    <span className="w-14 shrink-0 text-xs font-bold text-[var(--dim)]">
+                      {ep.label ?? (jp ? `第${ep.episodeNo}話` : `Ep. ${ep.episodeNo}`)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{ep.title}</span>
+                    {curEp === i && autoActive && (
+                      <span className="shrink-0 text-xs font-bold">
+                        {status === "playing" ? (jp ? "再生中" : "Playing") : (jp ? "一時停止中" : "Paused")}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ol>
           )}
         </div>
 
