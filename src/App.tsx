@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 useMutation,
 useQueries,
@@ -332,12 +332,15 @@ export function App() {
   // 画面状態が変わるたびにハッシュと localStorage へ保存する。画面の
   // 切り替え（詳細／話／全話連続）は履歴に残し（戻るボタンで一覧へ
   // 戻れる）、タブ・絞り込み・検索の変更は履歴を増やさず置き換える。
+  // useEffect だと描画後に書き込まれるため、話を開いてすぐリロード
+  // するとハッシュも localStorage も更新前で一覧に戻ってしまう。
+  // useLayoutEffect で描画前に同期し、その競合をなくす。
   const viewKeyRef = useRef<string>(
     navViewKey({ tab, selectedKey, episodeIdx, continuous }),
   );
   const fromHashRef = useRef(false);
   const firstSyncRef = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
       window.localStorage.setItem(
         NAV_KEY,
