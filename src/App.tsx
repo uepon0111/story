@@ -210,11 +210,13 @@ type NavTarget = "home" | "library" | "settings" | "fav";
 // and a fixed 4-item bottom nav on phones. No emoji; lucide icons only.
 function TopBar({
   screen,
+  tab,
   onNav,
   jp,
   t,
 }: {
   screen: Screen;
+  tab: Tab;
   onNav: (target: NavTarget) => void;
   jp: boolean;
   t: { home: string; library: string; favs: string; settings: string };
@@ -256,7 +258,8 @@ function TopBar({
           {items.map(({ key, label }) => {
             const active =
               (key === "home" && screen === "home") ||
-              (key === "library" && screen === "list") ||
+              (key === "library" && screen === "list" && tab !== "fav") ||
+              (key === "fav" && screen === "list" && tab === "fav") ||
               (key === "settings" && screen === "settings");
             return (
               <button
@@ -295,10 +298,12 @@ function TopBar({
 
 function BottomNav({
   screen,
+  tab,
   onNav,
   t,
 }: {
   screen: Screen;
+  tab: Tab;
   onNav: (target: NavTarget) => void;
   t: { home: string; library: string; favs: string; settings: string };
 }) {
@@ -314,7 +319,8 @@ function BottomNav({
         {items.map(({ key, label, icon: Icon }) => {
           const active =
             (key === "home" && screen === "home") ||
-            (key === "library" && screen === "list") ||
+            (key === "library" && screen === "list" && tab !== "fav") ||
+            (key === "fav" && screen === "list" && tab === "fav") ||
             (key === "settings" && screen === "settings");
           return (
             <button
@@ -449,6 +455,19 @@ export function App() {
     return favs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stories, favSet, q, sort, unitFilter]);
+
+  // unitCounts is a hook: it MUST live above the early returns below
+  // (detail / reader / continuous views). A hook declared after an
+  // early return changes the hook count between renders and React
+  // unmounts the whole app with "Rendered fewer hooks than expected".
+  const unitCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const st of stories) {
+      const code = st.unit ?? "mixed";
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return counts;
+  }, [stories]);
 
   const jp = lang === "jp";
   const t = {
@@ -615,7 +634,7 @@ export function App() {
     const meta = unitMeta(selected.unit);
     return (
       <div className="min-h-screen bg-[var(--bg)]">
-        <TopBar screen="list" onNav={goNav} jp={jp} t={t} />
+        <TopBar screen="list" tab={tab} onNav={goNav} jp={jp} t={t} />
         <div className="mx-auto w-full max-w-3xl px-4 pb-28 md:pb-16">
           <button
             type="button"
@@ -735,7 +754,7 @@ export function App() {
             ))}
           </ol>
         </div>
-        <BottomNav screen="list" onNav={goNav} t={t} />
+        <BottomNav screen="list" tab={tab} onNav={goNav} t={t} />
       </div>
     );
   }
@@ -749,15 +768,6 @@ export function App() {
         : tab === "fav"
           ? visibleFavs
           : [...visibleEvents, ...visibleUnits];
-
-  const unitCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const st of stories) {
-      const code = st.unit ?? "mixed";
-      counts.set(code, (counts.get(code) ?? 0) + 1);
-    }
-    return counts;
-  }, [stories]);
 
   const openStory = (st: Story) => {
     setSelectedKey(st.storyKey);
@@ -781,7 +791,7 @@ export function App() {
     ];
     return (
       <div className="min-h-screen bg-[var(--bg)]">
-        <TopBar screen={screen} onNav={goNav} jp={jp} t={t} />
+        <TopBar screen={screen} tab={tab} onNav={goNav} jp={jp} t={t} />
         <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-2 md:pb-16 sm:px-8">
           <div className="pt-8">
             <h1 className="text-[clamp(28px,5vw,44px)] font-black leading-[1.3] tracking-[-0.01em]">
@@ -981,7 +991,7 @@ export function App() {
               : "Story text, audio and images are fetched live from public sources on every visit."}
           </footer>
         </main>
-        <BottomNav screen={screen} onNav={goNav} t={t} />
+        <BottomNav screen={screen} tab={tab} onNav={goNav} t={t} />
       </div>
     );
   }
@@ -1067,7 +1077,7 @@ export function App() {
     );
     return (
       <div className="min-h-screen bg-[var(--bg)]">
-        <TopBar screen={screen} onNav={goNav} jp={jp} t={t} />
+        <TopBar screen={screen} tab={tab} onNav={goNav} jp={jp} t={t} />
         <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-2 md:pb-16">
           <div className="pt-8">
             <h1 className="text-3xl font-black">{t.settings}</h1>
@@ -1147,7 +1157,7 @@ export function App() {
             {t.langNote}
           </p>
         </main>
-        <BottomNav screen={screen} onNav={goNav} t={t} />
+        <BottomNav screen={screen} tab={tab} onNav={goNav} t={t} />
       </div>
     );
   }
@@ -1166,7 +1176,7 @@ export function App() {
   ];
   return (
     <div className="min-h-screen bg-[var(--bg)]">
-      <TopBar screen={screen} onNav={goNav} jp={jp} t={t} />
+      <TopBar screen={screen} tab={tab} onNav={goNav} jp={jp} t={t} />
       <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 md:pb-16 sm:px-8">
         <div className="flex items-end justify-between gap-3">
           <h1 className="text-3xl font-black">{listTitle}</h1>
@@ -1298,7 +1308,7 @@ export function App() {
           </div>
         )}
       </main>
-      <BottomNav screen={screen} onNav={goNav} t={t} />
+      <BottomNav screen={screen} tab={tab} onNav={goNav} t={t} />
     </div>
   );
 
@@ -1384,6 +1394,7 @@ function Thumb({
       src={resolved}
       alt={alt}
       loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => setFailedFor(resolved)}
       className={className}
     />
@@ -1405,6 +1416,7 @@ function EpisodeThumb({
         src={resolved}
         alt=""
         loading="lazy"
+      referrerPolicy="no-referrer"
         onError={() => setFailedFor(resolved)}
         className="h-11 w-16 shrink-0 rounded-lg object-cover"
       />
@@ -1457,6 +1469,7 @@ function CharaIcon({
         src={resolved}
         alt=""
         loading="lazy"
+      referrerPolicy="no-referrer"
         onError={() => setFailedFor(resolved)}
         className="h-full w-full object-cover"
       />
@@ -1751,6 +1764,7 @@ function Reader({
   const actxRef = useRef<AudioContext | null>(null);
   const silenceUrlRef = useRef<string | null>(null);
   const loadedUrlRef = useRef<string | null>(null);
+  const singleBlobUrlRef = useRef<string | null>(null);
   const mergedRef = useRef<{
     key: string;
     url: string;
@@ -1880,6 +1894,7 @@ function Reader({
     try {
       const el = new Audio();
       el.preload = "auto";
+      el.setAttribute("referrerpolicy", "no-referrer");
       el.addEventListener("timeupdate", () => syncFromElement());
       el.addEventListener("ended", () => handleEnded());
       elRef.current = el;
@@ -2016,7 +2031,7 @@ function Reader({
     try {
       const r = await api.getAudio({ url: sourceUrl });
       if (!r.url) return null;
-      const res = await fetch(r.url);
+      const res = await fetch(r.url, { referrerPolicy: "no-referrer" });
       if (!res.ok) return null;
       const data = await res.arrayBuffer();
       if (data.byteLength === 0) return null;
@@ -2402,6 +2417,11 @@ function Reader({
       }
     }
     // Otherwise resolve just this line's own file and play it directly.
+    // The file is fetched (with referrerPolicy no-referrer, like every
+    // other sekai.best request) and played from a blob URL: pointing
+    // the media element at the CDN URL directly still sends this
+    // site's Referer, which Cloudflare 403s (the element's
+    // referrerpolicy attribute is not honoured for media loads).
     setSingleLoading(lineIdx);
     void (async () => {
       for (const c of line.voiceUrls) {
@@ -2415,12 +2435,31 @@ function Reader({
         }
         if (!url) continue;
         if (seqRef.current !== seq) return;
+        let blobUrl: string | null = null;
+        try {
+          const res = await fetch(url, { referrerPolicy: "no-referrer" });
+          if (!res.ok) continue;
+          blobUrl = URL.createObjectURL(await res.blob());
+        } catch {
+          continue;
+        }
+        if (seqRef.current !== seq) {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+          return;
+        }
         try {
           el.loop = false;
-          el.src = url;
-          loadedUrlRef.current = url;
+          if (singleBlobUrlRef.current) {
+            URL.revokeObjectURL(singleBlobUrlRef.current);
+            singleBlobUrlRef.current = null;
+          }
+          el.src = blobUrl;
+          singleBlobUrlRef.current = blobUrl;
+          loadedUrlRef.current = blobUrl;
           await el.play();
         } catch {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+          singleBlobUrlRef.current = null;
           continue;
         }
         if (seqRef.current !== seq) return;
@@ -2460,6 +2499,10 @@ function Reader({
     setSingleLine(null);
     setSingleLoading(null);
     setLoadState(null);
+    if (singleBlobUrlRef.current) {
+      URL.revokeObjectURL(singleBlobUrlRef.current);
+      singleBlobUrlRef.current = null;
+    }
     if (mergedRef.current && mergedRef.current.key !== episodeKey) {
       URL.revokeObjectURL(mergedRef.current.url);
       mergedRef.current = null;
@@ -2488,6 +2531,10 @@ function Reader({
       if (mergedRef.current) {
         URL.revokeObjectURL(mergedRef.current.url);
         mergedRef.current = null;
+      }
+      if (singleBlobUrlRef.current) {
+        URL.revokeObjectURL(singleBlobUrlRef.current);
+        singleBlobUrlRef.current = null;
       }
       if (silenceUrlRef.current) {
         URL.revokeObjectURL(silenceUrlRef.current);
@@ -2573,9 +2620,10 @@ function Reader({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
+            className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
           >
-            <ChevronLeft size={18} /> {story.title}
+            <ChevronLeft size={18} className="shrink-0" />
+            <span className="truncate">{story.title}</span>
           </button>
           <FavButton
             active={isFav}
@@ -3109,6 +3157,7 @@ function ContinuousReader({
     try {
       const el = new Audio();
       el.preload = "auto";
+      el.setAttribute("referrerpolicy", "no-referrer");
       el.addEventListener("timeupdate", () => syncFromElement());
       el.addEventListener("ended", () => handleEnded());
       elRef.current = el;
@@ -3222,7 +3271,7 @@ function ContinuousReader({
     try {
       const r = await api.getAudio({ url: sourceUrl });
       if (!r.url) return null;
-      const res = await fetch(r.url);
+      const res = await fetch(r.url, { referrerPolicy: "no-referrer" });
       if (!res.ok) return null;
       const data = await res.arrayBuffer();
       if (data.byteLength === 0) return null;
@@ -3511,19 +3560,68 @@ function ContinuousReader({
     startAfterBuild(ep, tl, seq, t.loadAudio);
   };
 
+  // Handover at the end of an episode: the next episode's scenario
+  // may still be loading (all episodes fetch in parallel on mount).
+  // nextPlayableEp() cannot tell "not loaded yet" from "failed to
+  // load", so without this the player would silently skip a slow
+  // episode. When the next episode is still pending, wait for its
+  // query instead of skipping it; the effect below resumes playback
+  // as soon as the data arrives.
+  const waitingRef = useRef<{ ep: number; seq: number } | null>(null);
+
   const handleEnded = () => {
     if (modeRef.current !== "auto") return;
     const pos = posRef.current;
-    const next = nextPlayableEp(pos ? pos.ep + 1 : 0);
+    const from = pos ? pos.ep + 1 : 0;
+    const seq = ++seqRef.current;
+    if (
+      from < episodeCount &&
+      scenarioQueries[from]?.isPending &&
+      !dataRef.current[from]
+    ) {
+      waitingRef.current = { ep: from, seq };
+      fgEpRef.current = from;
+      setFgEp(from);
+      setLoadNote(t.loadingNextEp);
+      setStatus("loading");
+      return;
+    }
+    const next = nextPlayableEp(from);
     if (next == null) {
       modeRef.current = null;
       setCurKind(null);
       setStatus("finished");
       return;
     }
-    const seq = ++seqRef.current;
     advanceTo(next, seq);
   };
+
+  // Resume a handover that waited for the next episode's scenario.
+  useEffect(() => {
+    const w = waitingRef.current;
+    if (w == null) return;
+    if (seqRef.current !== w.seq) {
+      waitingRef.current = null;
+      return;
+    }
+    const q = scenarioQueries[w.ep];
+    if (!q || q.isPending) return;
+    waitingRef.current = null;
+    const d = dataRef.current[w.ep];
+    if (d && d.timeline.length > 0) {
+      advanceTo(w.ep, w.seq);
+      return;
+    }
+    const next = nextPlayableEp(w.ep + 1);
+    if (next == null) {
+      modeRef.current = null;
+      setCurKind(null);
+      setStatus("finished");
+      return;
+    }
+    advanceTo(next, w.seq);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [episodesData]);
 
   const syncFromElement = () => {
     const el = elRef.current;
@@ -3577,6 +3675,7 @@ function ContinuousReader({
   const stopAuto = () => {
     seqRef.current++;
     modeRef.current = null;
+    waitingRef.current = null;
     fgEpRef.current = null;
     setFgEp(null);
     const el = elRef.current;
