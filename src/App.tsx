@@ -10,10 +10,8 @@ ArrowDownNarrowWide,
 ArrowUpNarrowWide,
 BookOpen,
 CheckCircle2,
-ChevronDown,
 ChevronLeft,
 ChevronRight,
-ChevronUp,
 ImageOff,
 Library,
 List,
@@ -22,8 +20,6 @@ LocateFixed,
 Pause,
 Play,
 RotateCcw,
-FastForward,
-Home,
 Search,
 SkipBack,
 SkipForward,
@@ -554,10 +550,6 @@ export function App() {
     epList: jp ? "話一覧" : "Episodes",
     playFromEp: jp ? "この話から再生" : "Play from this episode",
     playFromLine: jp ? "ここから連続再生" : "Play continuously from here",
-    playSingleLine: jp ? "このセリフだけ再生" : "Play only this line",
-    backToList: jp ? "選択画面に戻る" : "Back to story list",
-    hidePanel: jp ? "操作パネルを隠す" : "Hide control panel",
-    showPanel: jp ? "操作パネルを表示" : "Show control panel",
     loadingNextEp: jp
       ? "次の話の音声を読み込み中…"
       : "Loading the next episode's audio…",
@@ -569,13 +561,6 @@ export function App() {
   const toggleFav = (s: Story) =>
     favMutation.mutate({ favKey: s.storyKey, favorite: !favSet.has(s.storyKey) });
 
-  // Back to the story selection screen from a reader view.
-  const goHome = () => {
-    setSelectedKey(null);
-    setEpisodeIdx(null);
-    setContinuous(false);
-  };
-
   // ------------------------------------------------- continuous (all eps)
   if (selected && continuous) {
     return (
@@ -586,7 +571,6 @@ export function App() {
         isFav={favSet.has(selected.storyKey)}
         onToggleFav={() => toggleFav(selected)}
         onBack={() => setContinuous(false)}
-        onHome={goHome}
         t={t}
       />
     );
@@ -605,7 +589,6 @@ export function App() {
           isFav={favSet.has(selected.storyKey)}
           onToggleFav={() => toggleFav(selected)}
           onBack={() => setEpisodeIdx(null)}
-          onHome={goHome}
           onPrev={episodeIdx > 0 ? () => setEpisodeIdx(episodeIdx - 1) : null}
           onNext={
             episodeIdx < selected.episodes.length - 1
@@ -1197,10 +1180,6 @@ type ReaderT = {
   epList: string;
   playFromEp: string;
   playFromLine: string;
-  playSingleLine: string;
-  backToList: string;
-  hidePanel: string;
-  showPanel: string;
   loadingNextEp: string;
   allFinishedMsg: string;
 };
@@ -1209,18 +1188,6 @@ type AutoStatus = "idle" | "loading" | "playing" | "paused" | "finished";
 
 const sleepMs = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-// Formats playback seconds as m:ss (h:mm:ss past an hour).
-const fmtTime = (sec: number): string => {
-  if (!Number.isFinite(sec) || sec < 0) return "0:00";
-  const s = Math.floor(sec);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  return h > 0
-    ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
-    : `${m}:${String(r).padStart(2, "0")}`;
-};
 
 // Builds a short silent WAV as an object URL. A looping media element
 // playing this silence is kept running while Web Audio plays the story:
@@ -1301,7 +1268,6 @@ function Reader({
   isFav,
   onToggleFav,
   onBack,
-  onHome,
   onPrev,
   onNext,
   t,
@@ -1313,7 +1279,6 @@ function Reader({
   isFav: boolean;
   onToggleFav: () => void;
   onBack: () => void;
-  onHome: () => void;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
   t: ReaderT;
@@ -1395,14 +1360,6 @@ function Reader({
   const [status, setStatusState] = useState<AutoStatus>("idle");
   const [currentTl, setCurrentTlState] = useState<number | null>(null);
   const [currentLine, setCurrentLine] = useState<number | null>(null);
-  // Merged-track playback position (whole seconds) for the overall
-  // progress display: { cur, dur } or null before playback starts.
-  const [trackTime, setTrackTime] = useState<{
-    cur: number;
-    dur: number;
-  } | null>(null);
-  // Show/hide the top operation panel.
-  const [controlsOpen, setControlsOpen] = useState(true);
   // Auto-follow: while auto-play runs, the current line is scrolled
   // into view. A manual scroll turns follow off; the "back to reading
   // position" button in the control bar turns it back on.
@@ -1485,16 +1442,6 @@ function Reader({
       }
       finishSingle();
       return;
-    }
-    const dur = el.duration;
-    if (Number.isFinite(dur) && dur > 0) {
-      const curSec = Math.floor(pos);
-      const durSec = Math.floor(dur);
-      setTrackTime((prev) =>
-        prev && prev.cur === curSec && prev.dur === durSec
-          ? prev
-          : { cur: curSec, dur: durSec },
-      );
     }
     let idx = m.segments.length - 1;
     for (let i = 0; i < m.segments.length; i++) {
@@ -1992,7 +1939,6 @@ function Reader({
     }
     setStatus("idle");
     setFollow(true);
-    setTrackTime(null);
     setCurrentTl(null);
     setCurrentLine(null);
     setCurrentKind(null);
@@ -2029,24 +1975,11 @@ function Reader({
     } catch {
       /* ignore */
     }
-    // If continuous playback is running, pause it (keeping its
-    // position) instead of stopping it; the single line plays on top
-    // of the paused session and the user can resume afterwards.
-    // When continuous playback is already paused or finished, keep
-    // its state as-is; only idle/loading is reset.
-    if (statusRef.current === "playing") {
-      pauseAuto();
-    } else if (
-      statusRef.current !== "paused" &&
-      statusRef.current !== "finished"
-    ) {
-      setStatus("idle");
-      setCurrentTl(null);
-      setCurrentKind(null);
-      setBusy(false);
-      setLoadState(null);
-    }
-    setTrackTime(null);
+    setStatus("idle");
+    setCurrentTl(null);
+    setCurrentKind(null);
+    setBusy(false);
+    setLoadState(null);
     // If this episode's merged track is already built, play just this
     // line's segment of it (same background-safe element, seeked to
     // the segment; playback stops at the segment's real end).
@@ -2126,7 +2059,6 @@ function Reader({
   useEffect(() => {
     window.scrollTo({ top: 0 });
     setFollow(true);
-    setTrackTime(null);
     seqRef.current++;
     modeRef.current = null;
     singleEndRef.current = null;
@@ -2298,13 +2230,6 @@ function Reader({
           >
             <ChevronLeft size={18} /> {story.title}
           </button>
-          <button
-            type="button"
-            onClick={onHome}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
-          >
-            <Home size={16} /> {t.backToList}
-          </button>
           <FavButton
             active={isFav}
             label={jp ? "お気に入り" : "Favorite"}
@@ -2351,8 +2276,6 @@ function Reader({
               role="group"
               aria-label={t.audioLabel}
             >
-              {controlsOpen ? (
-              <>
               {status === "loading" ? (
                 loadState?.phase === "done" ? (
                   <div className="flex flex-wrap items-center gap-2">
@@ -2536,17 +2459,6 @@ function Reader({
                     {currentTl + 1} / {timeline.length}
                     {currentLine != null &&
                       ` · ${jp ? "セリフ" : "Line"} ${currentLine + 1} / ${talkCount}`}
-                    {trackTime && trackTime.dur > 0 && (
-                      <>
-                        {" · "}
-                        {jp ? "全体" : "Overall"}{" "}
-                        {Math.round(
-                          (trackTime.cur / trackTime.dur) * 100,
-                        )}
-                        % · {fmtTime(trackTime.cur)} /{" "}
-                        {fmtTime(trackTime.dur)}
-                      </>
-                    )}
                   </span>
                 )}
                 {status === "finished" && (
@@ -2554,44 +2466,6 @@ function Reader({
                     {jp
                       ? "この話の最後まで再生しました。次の話へは下のボタンから進めます。"
                       : "Played to the end of this episode. Use the button below for the next episode."}
-                  </span>
-                )}
-              </div>
-              )}
-              <div className="mt-3 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setControlsOpen(false)}
-                  aria-label={t.hidePanel}
-                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-bold text-[var(--dim)] hover:bg-[var(--surface-soft)]"
-                >
-                  <ChevronUp size={15} /> {t.hidePanel}
-                </button>
-              </div>
-              </>
-              ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setControlsOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
-                >
-                  <ChevronDown size={16} /> {t.showPanel}
-                </button>
-                {autoActive && currentTl != null && (
-                  <span className="text-[13px] font-bold text-[var(--accent-strong)]">
-                    {status === "playing"
-                      ? jp
-                        ? "再生中"
-                        : "Playing"
-                      : jp
-                        ? "一時停止中"
-                        : "Paused"}
-                    {" · "}
-                    {currentTl + 1} / {timeline.length}
-                    {trackTime &&
-                      trackTime.dur > 0 &&
-                      ` · ${fmtTime(trackTime.cur)} / ${fmtTime(trackTime.dur)}`}
                   </span>
                 )}
               </div>
@@ -2752,7 +2626,6 @@ function ContinuousReader({
   isFav,
   onToggleFav,
   onBack,
-  onHome,
   t,
 }: {
   story: Story;
@@ -2760,7 +2633,6 @@ function ContinuousReader({
   isFav: boolean;
   onToggleFav: () => void;
   onBack: () => void;
-  onHome: () => void;
   t: ReaderT;
 }) {
   const jp = true; // ページのUIは常に日本語。region はストーリー内容の言語だけを決める。
@@ -2807,7 +2679,7 @@ function ContinuousReader({
   );
   const progressRef = useRef(new Map<number, EpProgress>());
   const seqRef = useRef(0);
-  const modeRef = useRef<"auto" | "single" | null>(null);
+  const modeRef = useRef<"auto" | null>(null);
   const statusRef = useRef<AutoStatus>("idle");
   const posRef = useRef<{ ep: number; tl: number } | null>(null);
   const curLineRef = useRef<number | null>(null);
@@ -2830,27 +2702,6 @@ function ContinuousReader({
     current: string;
   } | null>(null);
   const [epListOpen, setEpListOpen] = useState(false);
-  // Single-line playback: one line at a time, on top of a paused
-  // continuous session. singleReturnToAutoRef remembers whether a
-  // continuous session was active when the single line started, so
-  // finishing the line can hand the element back to it.
-  const [singleEp, setSingleEp] = useState<number | null>(null);
-  const [singleLine, setSingleLine] = useState<number | null>(null);
-  const [singleLoadingKey, setSingleLoadingKey] = useState<string | null>(
-    null,
-  );
-  const singleEndRef = useRef<number | null>(null);
-  const singleBlobUrlRef = useRef<string | null>(null);
-  const singleReturnToAutoRef = useRef(false);
-  // Current-episode track position (whole seconds) for the overall
-  // progress display: { cur, dur } or null before playback starts.
-  const [trackTime, setTrackTime] = useState<{
-    cur: number;
-    dur: number;
-  } | null>(null);
-  // Show/hide the top operation panel (audio controls only; the
-  // episode-list row below it stays visible).
-  const [controlsOpen, setControlsOpen] = useState(true);
   // Auto-follow: while auto-play runs, the current line is scrolled
   // into view. A manual scroll turns follow off; the "back to reading
   // position" button in the control bar turns it back on.
@@ -3314,132 +3165,8 @@ function ContinuousReader({
     startAfterBuild(ep, 0, seq, t.loadingNextEp);
   };
 
-  const finishSingle = () => {
-    modeRef.current = singleReturnToAutoRef.current ? "auto" : null;
-    singleReturnToAutoRef.current = false;
-    singleEndRef.current = null;
-    setSingleEp(null);
-    setSingleLine(null);
-    setSingleLoadingKey(null);
-  };
-
-  // Plays one line on its own. A running continuous session is
-  // paused first (keeping its position); when the line finishes,
-  // the session stays paused and can be resumed.
-  const playSingle = (ep: number, lineIdx: number) => {
-    const key = `${ep}:${lineIdx}`;
-    if (
-      (singleEp === ep && singleLine === lineIdx) ||
-      singleLoadingKey === key
-    ) {
-      seqRef.current++;
-      const el = elRef.current;
-      if (el) {
-        try {
-          el.pause();
-        } catch {
-          /* ignore */
-        }
-      }
-      finishSingle();
-      return;
-    }
-    const data = dataRef.current[ep];
-    const line = data?.lines[lineIdx];
-    if (!data || !line || line.voiceUrls.length === 0) return;
-    const seq = ++seqRef.current;
-    const el = getEl();
-    if (!el) return;
-    singleReturnToAutoRef.current =
-      (statusRef.current === "playing" ||
-        statusRef.current === "paused") &&
-      posRef.current != null;
-    if (statusRef.current === "playing") pauseAuto();
-    try {
-      el.pause();
-    } catch {
-      /* ignore */
-    }
-    setTrackTime(null);
-    // Merged track for this episode already built: play just this
-    // line's segment of it (stops at the segment's real end).
-    const m = mergedMapRef.current.get(ep);
-    if (m) {
-      const tlIdx = data.timeline.findIndex(
-        (it) => it.kind === "talk" && it.lineIndex === lineIdx,
-      );
-      const seg = tlIdx >= 0 ? m.segments[tlIdx] : undefined;
-      if (seg) {
-        modeRef.current = "single";
-        singleEndRef.current = seg.start + seg.dur;
-        setSingleEp(ep);
-        setSingleLine(lineIdx);
-        setSingleLoadingKey(null);
-        playAt(el, m.url, seg.start + 0.01, {
-          shouldPlay: () => modeRef.current === "single",
-          onBlocked: () => finishSingle(),
-        });
-        return;
-      }
-    }
-    // Otherwise resolve just this line's own file and play it directly.
-    setSingleLoadingKey(key);
-    void (async () => {
-      for (const c of line.voiceUrls) {
-        if (seqRef.current !== seq) return;
-        let url: string | null = null;
-        try {
-          const r = await api.getAudio({ url: c });
-          url = r.url;
-        } catch {
-          url = null;
-        }
-        if (!url) continue;
-        if (seqRef.current !== seq) return;
-        try {
-          el.loop = false;
-          // Fetch the file without a Referer and play it from a blob
-          // URL: a media element ignores referrerpolicy, so assigning
-          // the storage URL directly is blocked (403 / ORB).
-          try {
-            const res = await fetch(url, {
-              referrerPolicy: "no-referrer",
-            });
-            if (!res.ok) throw new Error("fetch failed");
-            const blob = await res.blob();
-            if (seqRef.current !== seq) return;
-            if (singleBlobUrlRef.current) {
-              URL.revokeObjectURL(singleBlobUrlRef.current);
-            }
-            const blobUrl = URL.createObjectURL(blob);
-            singleBlobUrlRef.current = blobUrl;
-            el.src = blobUrl;
-          } catch {
-            el.src = url;
-          }
-          loadedUrlRef.current = el.src;
-          await el.play();
-        } catch {
-          continue;
-        }
-        if (seqRef.current !== seq) return;
-        modeRef.current = "single";
-        singleEndRef.current = null;
-        setSingleLoadingKey(null);
-        setSingleEp(ep);
-        setSingleLine(lineIdx);
-        return;
-      }
-      if (seqRef.current === seq) setSingleLoadingKey(null);
-    })();
-  };
-
   const startPlayback = (ep: number, tl: number) => {
     setFollow(true);
-    singleEndRef.current = null;
-    setSingleEp(null);
-    setSingleLine(null);
-    setSingleLoadingKey(null);
     const data = dataRef.current[ep];
     if (!data || data.timeline.length === 0) return;
     const seq = ++seqRef.current;
@@ -3455,10 +3182,6 @@ function ContinuousReader({
   };
 
   const handleEnded = () => {
-    if (modeRef.current === "single") {
-      finishSingle();
-      return;
-    }
     if (modeRef.current !== "auto") return;
     const pos = posRef.current;
     const next = nextPlayableEp(pos ? pos.ep + 1 : 0);
@@ -3474,38 +3197,11 @@ function ContinuousReader({
 
   const syncFromElement = () => {
     const el = elRef.current;
-    if (!el) return;
-    // Single-line playback: stop at the segment's end; never move
-    // the continuous session's position while a single line plays.
-    if (modeRef.current === "single") {
-      if (
-        singleEndRef.current != null &&
-        el.currentTime >= singleEndRef.current
-      ) {
-        try {
-          el.pause();
-        } catch {
-          /* ignore */
-        }
-        finishSingle();
-      }
-      return;
-    }
     const pos = posRef.current;
-    if (!pos || modeRef.current !== "auto") return;
+    if (!el || !pos || modeRef.current !== "auto") return;
     const m = mergedMapRef.current.get(pos.ep);
     if (!m || loadedUrlRef.current !== m.url) return;
     const p = el.currentTime;
-    const dur = el.duration;
-    if (Number.isFinite(dur) && dur > 0) {
-      const curSec = Math.floor(p);
-      const durSec = Math.floor(dur);
-      setTrackTime((prev) =>
-        prev && prev.cur === curSec && prev.dur === durSec
-          ? prev
-          : { cur: curSec, dur: durSec },
-      );
-    }
     let idx = m.segments.length - 1;
     for (let i = 0; i < m.segments.length; i++) {
       const s = m.segments[i];
@@ -3565,11 +3261,6 @@ function ContinuousReader({
     posRef.current = null;
     setStatus("idle");
     setFollow(true);
-    setTrackTime(null);
-    singleEndRef.current = null;
-    setSingleEp(null);
-    setSingleLine(null);
-    setSingleLoadingKey(null);
     setCurEp(null);
     setCurTl(null);
     setCurLine(null);
@@ -3732,10 +3423,6 @@ function ContinuousReader({
         URL.revokeObjectURL(m.url);
       }
       mergedMapRef.current.clear();
-      if (singleBlobUrlRef.current) {
-        URL.revokeObjectURL(singleBlobUrlRef.current);
-        singleBlobUrlRef.current = null;
-      }
       if (silenceUrlRef.current) {
         URL.revokeObjectURL(silenceUrlRef.current);
         silenceUrlRef.current = null;
@@ -3789,13 +3476,6 @@ function ContinuousReader({
             <span className="truncate">{story.title}</span>
           </button>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={onHome}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
-            >
-              <Home size={16} /> {t.backToList}
-            </button>
             <FavButton
               active={isFav}
               label={jp ? "お気に入り" : "Favorite"}
@@ -3827,8 +3507,6 @@ function ContinuousReader({
           role="group"
           aria-label={t.audioLabel}
         >
-          {controlsOpen ? (
-          <>
           {status === "loading" ? (
             loadState?.phase === "done" ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -4001,9 +3679,6 @@ function ContinuousReader({
                 {jp
                   ? `第${curEp + 1}話 / 全${episodeCount}話`
                   : `Episode ${curEp + 1} / ${episodeCount}`}
-                {trackTime &&
-                  trackTime.dur > 0 &&
-                  ` · ${fmtTime(trackTime.cur)} / ${fmtTime(trackTime.dur)}`}
                 {curTl != null && curData != null &&
                   ` · ${curTl + 1} / ${curData.timeline.length}`}
                 {curLine != null && curData != null &&
@@ -4028,43 +3703,6 @@ function ContinuousReader({
                 style={{ width: `${overallPct}%` }}
               />
             </div>
-          )}
-          <div className="mt-3 flex justify-end">
-            <button
-              type="button"
-              onClick={() => setControlsOpen(false)}
-              aria-label={t.hidePanel}
-              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-bold text-[var(--dim)] hover:bg-[var(--surface-soft)]"
-            >
-              <ChevronUp size={15} /> {t.hidePanel}
-            </button>
-          </div>
-          </>
-          ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setControlsOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)]"
-            >
-              <ChevronDown size={16} /> {t.showPanel}
-            </button>
-            {autoActive && curEp != null && (
-              <span className="text-[13px] font-bold text-[var(--accent-strong)]">
-                {status === "playing"
-                  ? jp
-                    ? "再生中"
-                    : "Playing"
-                  : jp
-                    ? "一時停止中"
-                    : "Paused"}
-                {` · ${jp ? `第${curEp + 1}話` : `Episode ${curEp + 1}`}`}
-                {trackTime &&
-                  trackTime.dur > 0 &&
-                  ` · ${fmtTime(trackTime.cur)} / ${fmtTime(trackTime.dur)}`}
-              </span>
-            )}
-          </div>
           )}
           {/* 話一覧：再生ボタンと同じ固定バーに入れる。行は役割ごと
               （再生操作／話一覧）に分け、狭い画面では行ごと折り返す。 */}
@@ -4135,11 +3773,6 @@ function ContinuousReader({
             isPlaying={status === "playing"}
             onPlayFromEp={() => startPlayback(epIdx, 0)}
             onPlayFromLine={(lineIdx) => playFromLine(epIdx, lineIdx)}
-            onPlaySingle={(lineIdx) => playSingle(epIdx, lineIdx)}
-            epIndex={epIdx}
-            singleEp={singleEp}
-            singleLine={singleLine}
-            singleLoadingKey={singleLoadingKey}
             registerSection={(el) => {
               if (el) sectionRefs.current.set(epIdx, el);
               else sectionRefs.current.delete(epIdx);
@@ -4171,11 +3804,6 @@ function ContinuousEpisodeSection({
   isPlaying,
   onPlayFromEp,
   onPlayFromLine,
-  onPlaySingle,
-  epIndex,
-  singleEp,
-  singleLine,
-  singleLoadingKey,
   registerSection,
   registerLine,
   t,
@@ -4193,11 +3821,6 @@ function ContinuousEpisodeSection({
   isPlaying: boolean;
   onPlayFromEp: () => void;
   onPlayFromLine: (lineIdx: number) => void;
-  onPlaySingle: (lineIdx: number) => void;
-  epIndex: number;
-  singleEp: number | null;
-  singleLine: number | null;
-  singleLoadingKey: string | null;
   registerSection: (el: HTMLElement | null) => void;
   registerLine: (lineIdx: number, el: HTMLElement | null) => void;
   t: ReaderT;
@@ -4303,50 +3926,25 @@ function ContinuousEpisodeSection({
             const sm = line.speaker ? speakerMeta.get(line.speaker) : undefined;
             const color = sm?.color ?? "#008fc4";
             const isCurrent = highlightActive && activeLine === i;
-            const isSingle =
-              singleEp === epIndex && singleLine === i;
-            const isSingleLoading =
-              singleLoadingKey === `${epIndex}:${i}`;
             const playBtn =
               line.voiceUrls.length > 0 ? (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={t.playSingleLine}
-                    aria-pressed={isSingle}
-                    onClick={() => onPlaySingle(i)}
-                    className={`flex h-9 w-9 items-center justify-center rounded-full shadow-sm ring-1 transition ${
-                      isSingle
-                        ? "bg-[var(--accent)] text-white ring-[var(--accent)]"
-                        : "bg-white text-[var(--accent-strong)] ring-[var(--border)] hover:ring-[var(--accent)]"
-                    }`}
-                  >
-                    {isSingleLoading ? (
-                      <Loader2 size={15} className="animate-spin" />
-                    ) : isSingle ? (
-                      <Square size={14} />
-                    ) : (
-                      <Play size={15} className="ml-0.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t.playFromLine}
-                    aria-pressed={isCurrent && isPlaying}
-                    onClick={() => onPlayFromLine(i)}
-                    className={`flex h-9 w-9 items-center justify-center rounded-full shadow-sm ring-1 transition ${
-                      isCurrent
-                        ? "bg-[var(--accent)] text-white ring-[var(--accent)]"
-                        : "bg-white text-[var(--accent-strong)] ring-[var(--border)] hover:ring-[var(--accent)]"
-                    }`}
-                  >
-                    {isCurrent && isPlaying ? (
-                      <Pause size={15} />
-                    ) : (
-                      <FastForward size={15} className="ml-0.5" />
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-label={t.playFromLine}
+                  aria-pressed={isCurrent && isPlaying}
+                  onClick={() => onPlayFromLine(i)}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-sm ring-1 transition ${
+                    isCurrent
+                      ? "bg-[var(--accent)] text-white ring-[var(--accent)]"
+                      : "bg-white text-[var(--accent-strong)] ring-[var(--border)] hover:ring-[var(--accent)]"
+                  }`}
+                >
+                  {isCurrent && isPlaying ? (
+                    <Pause size={15} />
+                  ) : (
+                    <Play size={17} className="ml-0.5" />
+                  )}
+                </button>
               ) : null;
             return line.speaker ? (
               <div
