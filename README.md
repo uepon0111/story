@@ -7,8 +7,7 @@
 ## 機能
 
 - イベントストーリー／ユニットストーリーの一覧と全文表示
-- ホーム／ライブラリ／お気に入り／設定の画面構成（スマホでは下部ナビ）
-- サーバー（日本／グローバル）と表示言語（日本語／English）を設定画面でそれぞれ個別に変更可能。ストーリーのタイトルと本文はサーバーの言語で表示され、ボタンや見出しなどの表示は表示言語に従います
+- JP / EN の切り替え（設定で変更）
 - 並び替え（初期値は古い順、いつでも新しい順に切り替え可能）
 - ユニットでの絞り込み
   - ユニット判定は `eventStoryUnits.json` のみを参照します。`main` があればそのユニット、`main` がなく `sub` が重複を除いて1つだけならそのユニット、2つ以上・`none` のみ・`sub` なしの場合は「混合」として、1イベントにつき1ユニットだけを表示します
@@ -38,17 +37,7 @@
 
 ## GitHub Pages での公開方法
 
-`main` ブランチの `docs/` を GitHub Pages の公開元にしています（リポジトリの **Settings → Pages → Build and deployment → Source** で **Deploy from a branch**、ブランチ `main`、フォルダ `/docs` を選択）。GitHub Actions は使いません。公開する手順は次の通りです。
-
-```bash
-npm run build    # dist/ に静的ファイルをビルド
-cp -r dist/* docs/   # ビルド結果を docs/ にコピー（docs/.nojekyll は残す）
-git add src docs README.md
-git commit -m "..."
-git push origin main
-```
-
-`main` への push 後、しばらくすると https://uepon0111.github.io/story/ に反映されます。
+`main` ブランチへの push で、`.github/workflows/pages.yml` が自動でビルドして GitHub Pages にデプロイします。初回だけ、リポジトリの **Settings → Pages → Build and deployment → Source** で **GitHub Actions** を選択してください（API からは設定できないため、手動での操作が必要です）。
 
 ## 構成
 
@@ -58,13 +47,14 @@ GitHub Pages で配信する静的サイトです。サーバーはありませ�
 index.html            エントリHTML
 vite.config.ts        Vite設定（base: /story/）
 public/.nojekyll      GitHub PagesのJekyll処理を無効化
-docs/                 ビルド済みの公開サイト（GitHub Pages の公開元）
 src/
   main.tsx            エントリポイント
-  App.tsx             画面全体（ホーム・ライブラリ・設定・詳細・1話リーダー・全話連続リーダー・音声エンジン）
+  App.tsx             画面全体（一覧・詳細・1話リーダー・全話連続リーダー・音声エンジン）
   api.ts              データ取得（カタログ／本文／音声・画像URL／お気に入り）
   theme.css           テーマ（Tailwind CSS v4）
   globals.d.ts
+.github/workflows/
+  pages.yml           GitHub Pagesへの自動デプロイ
 ```
 
 ## ローカルでの動作確認

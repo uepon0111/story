@@ -281,12 +281,7 @@ function isAllowedAudioUrl(raw: string): boolean {
 }
 
 async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url, {
-    headers: { accept: "application/json" },
-    // storage.sekai.best 403s requests carrying this site's Referer
-    // (see index.html); send none so scenario/audio/image fetches work.
-    referrerPolicy: "no-referrer",
-  });
+  const res = await fetch(url, { headers: { accept: "application/json" } });
   if (!res.ok) {
     throw new Error(`fetch failed (${res.status}): ${url}`);
   }
@@ -484,7 +479,7 @@ async function getScenario(args: {
       : `scenario/unitstory/${args.bundle}/${args.scenarioId}.asset`;
   const url = `${ASSET_BASE[args.region]}/${path}`;
   const [res, chara2dFull] = await Promise.all([
-    fetch(url, { referrerPolicy: "no-referrer" }),
+    fetch(url),
     loadCharacter2dFull(args.region),
   ]);
   if (!res.ok) {
