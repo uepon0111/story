@@ -783,6 +783,7 @@ function Thumb({
       src={resolved}
       alt={alt}
       loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => setFailedFor(resolved)}
       className={className}
     />
@@ -804,6 +805,7 @@ function EpisodeThumb({
         src={resolved}
         alt=""
         loading="lazy"
+        referrerPolicy="no-referrer"
         onError={() => setFailedFor(resolved)}
         className="h-11 w-16 shrink-0 rounded-lg object-cover"
       />
@@ -856,6 +858,7 @@ function CharaIcon({
         src={resolved}
         alt=""
         loading="lazy"
+        referrerPolicy="no-referrer"
         onError={() => setFailedFor(resolved)}
         className="h-full w-full object-cover"
       />
@@ -1148,6 +1151,10 @@ function Reader({
   const actxRef = useRef<AudioContext | null>(null);
   const silenceUrlRef = useRef<string | null>(null);
   const loadedUrlRef = useRef<string | null>(null);
+  // Blob URL for a per-line voice file fetched without a Referer (see
+  // playSingle): Chrome's media element ignores referrerpolicy, so a
+  // direct storage.sekai.best URL is 403'd by Cloudflare.
+  const singleBlobUrlRef = useRef<string | null>(null);
   const mergedRef = useRef<{
     key: string;
     url: string;
@@ -1413,7 +1420,7 @@ function Reader({
     try {
       const r = await api.getAudio({ url: sourceUrl });
       if (!r.url) return null;
-      const res = await fetch(r.url);
+      const res = await fetch(r.url, { referrerPolicy: "no-referrer" });
       if (!res.ok) return null;
       const data = await res.arrayBuffer();
       if (data.byteLength === 0) return null;
@@ -1814,8 +1821,26 @@ function Reader({
         if (seqRef.current !== seq) return;
         try {
           el.loop = false;
-          el.src = url;
-          loadedUrlRef.current = url;
+          // Fetch the file without a Referer and play it from a blob
+          // URL: a media element ignores referrerpolicy, so assigning
+          // the storage URL directly is blocked (403 / ORB).
+          try {
+            const res = await fetch(url, {
+              referrerPolicy: "no-referrer",
+            });
+            if (!res.ok) throw new Error("fetch failed");
+            const blob = await res.blob();
+            if (seqRef.current !== seq) return;
+            if (singleBlobUrlRef.current) {
+              URL.revokeObjectURL(singleBlobUrlRef.current);
+            }
+            const blobUrl = URL.createObjectURL(blob);
+            singleBlobUrlRef.current = blobUrl;
+            el.src = blobUrl;
+          } catch {
+            el.src = url;
+          }
+          loadedUrlRef.current = el.src;
           await el.play();
         } catch {
           continue;
@@ -1862,6 +1887,10 @@ function Reader({
       mergedRef.current = null;
       loadedUrlRef.current = null;
     }
+    if (singleBlobUrlRef.current) {
+      URL.revokeObjectURL(singleBlobUrlRef.current);
+      singleBlobUrlRef.current = null;
+    }
     urlBufferCacheRef.current.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [episode.scenarioId]);
@@ -1885,6 +1914,10 @@ function Reader({
       if (mergedRef.current) {
         URL.revokeObjectURL(mergedRef.current.url);
         mergedRef.current = null;
+      }
+      if (singleBlobUrlRef.current) {
+        URL.revokeObjectURL(singleBlobUrlRef.current);
+        singleBlobUrlRef.current = null;
       }
       if (silenceUrlRef.current) {
         URL.revokeObjectURL(silenceUrlRef.current);
@@ -2617,7 +2650,7 @@ function ContinuousReader({
     try {
       const r = await api.getAudio({ url: sourceUrl });
       if (!r.url) return null;
-      const res = await fetch(r.url);
+      const res = await fetch(r.url, { referrerPolicy: "no-referrer" });
       if (!res.ok) return null;
       const data = await res.arrayBuffer();
       if (data.byteLength === 0) return null;
