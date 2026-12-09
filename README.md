@@ -7,7 +7,8 @@
 ## 機能
 
 - イベントストーリー／ユニットストーリーの一覧と全文表示
-- JP / EN の切り替え（設定で変更）
+- ストーリー言語の切り替え（JP / EN）：ページの表示は日本語のまま、タイトル・あらすじ・セリフ・音声だけが選択した言語のサーバーのものになります。日本語版にあって英語版にないストーリー／話は、英語表示では出ません（日本語版のデータで補うことはしません）
+- リロードしても同じ画面に戻る：開いているストーリー／話／全話連続、タブ・絞り込み・検索・並び替えは URL のハッシュと localStorage に保存され、リロードやブラウザの戻る／進むでも復元されます（音声の再生位置までは復元しません）
 - 並び替え（初期値は古い順、いつでも新しい順に切り替え可能）
 - ユニットでの絞り込み
   - ユニット判定は `eventStoryUnits.json` のみを参照します。`main` があればそのユニット、`main` がなく `sub` が重複を除いて1つだけならそのユニット、2つ以上・`none` のみ・`sub` なしの場合は「混合」として、1イベントにつき1ユニットだけを表示します
@@ -37,7 +38,15 @@
 
 ## GitHub Pages での公開方法
 
-`main` ブランチへの push で、`.github/workflows/pages.yml` が自動でビルドして GitHub Pages にデプロイします。初回だけ、リポジトリの **Settings → Pages → Build and deployment → Source** で **GitHub Actions** を選択してください（API からは設定できないため、手動での操作が必要です）。
+公開サイトは `main` ブランチの `docs/` を配信しています。ソースを変更したらビルドして `docs/` を更新し、push してください。
+
+```bash
+npm run build    # dist/ に出力
+rm -rf docs/assets docs/index.html
+cp -r dist/* docs/
+```
+
+初回だけ、リポジトリの **Settings → Pages → Build and deployment → Source** で **Deploy from a branch**（`main` / `docs`）を選択してください。
 
 ## 構成
 
@@ -53,8 +62,7 @@ src/
   api.ts              データ取得（カタログ／本文／音声・画像URL／お気に入り）
   theme.css           テーマ（Tailwind CSS v4）
   globals.d.ts
-.github/workflows/
-  pages.yml           GitHub Pagesへの自動デプロイ
+docs/                 ビルド済みサイト（GitHub Pages の配信元）
 ```
 
 ## ローカルでの動作確認

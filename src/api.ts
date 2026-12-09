@@ -1,5 +1,11 @@
 // Static-site API: the same data the Muse Space fetched through server
-// actions, now fetched directly from the browser. GitHub Pages hosts only
+// actions, now fetched directly from the browser. The `region` here is
+// the *story content* language only: titles, outlines, dialogue, voices
+// and images come from that region's server. The page UI itself is always
+// Japanese (see App.tsx); there is no fallback to the other region's data.
+// In particular, a story that exists in the JP master DB but not in the EN
+// master DB is simply absent from the EN catalog and is never shown in EN.
+// GitHub Pages hosts only
 // static files, so there is no server and no proxy:
 //  - Catalog metadata: Sekai master DB mirror on GitHub Pages
 //      JP: https://sekai-world.github.io/sekai-master-db-diff/
@@ -385,16 +391,22 @@ async function buildRegionStories(region: Region): Promise<Story[]> {
     unitsByStoryId.set(u.eventStoryId, list);
   }
 
+  // 言語ごとのカタログはその言語の master DB をそのまま使う。日本語版に
+  // あって英語版にないストーリーは EN の DB 自体に存在しないので一覧に
+  // 出ない。さらに、タイトルや話数が空など英語版のデータが不完全なもの
+  // もここで除外し、日本語版のデータで補うことはしない。
   const out: Story[] = [];
   for (const es of eventStories) {
     const ev = eventById.get(es.eventId);
     if (!ev) continue;
+    if (!ev.name || !ev.name.trim()) continue;
     const unit = resolveEventUnit({
       relations: unitsByStoryId.get(es.id) ?? [],
     });
     const episodes: Episode[] = (es.eventStoryEpisodes ?? [])
       .slice()
       .sort((a, b) => a.episodeNo - b.episodeNo)
+      .filter((ep) => ep.scenarioId && ep.scenarioId.trim() && ep.title && ep.title.trim())
       .map((ep) => ({
         episodeNo: ep.episodeNo,
         label: null,
@@ -404,6 +416,7 @@ async function buildRegionStories(region: Region): Promise<Story[]> {
           ? `${assetBase}/event_story/${es.assetbundleName}/episode_image/${ep.assetbundleName}.webp`
           : null,
       }));
+    if (episodes.length === 0) continue;
     out.push({
       kind: "event",
       storyKey: `event:${es.eventId}`,
@@ -424,9 +437,11 @@ async function buildRegionStories(region: Region): Promise<Story[]> {
   // not emitted as stories.
   for (const us of unitStories) {
     for (const ch of us.chapters ?? []) {
+      if (!ch.title || !ch.title.trim()) continue;
       const episodes: Episode[] = (ch.episodes ?? [])
         .slice()
         .sort((a, b) => a.episodeNo - b.episodeNo)
+        .filter((ep) => ep.scenarioId && ep.scenarioId.trim() && ep.title && ep.title.trim())
         .map((ep) => ({
           episodeNo: ep.episodeNo,
           label: ep.episodeNoLabel ?? null,
@@ -436,6 +451,7 @@ async function buildRegionStories(region: Region): Promise<Story[]> {
             ? `${assetBase}/story/episode_image/${ch.assetbundleName}/${ep.assetbundleName}.webp`
             : null,
         }));
+      if (episodes.length === 0) continue;
       out.push({
         kind: "unit",
         storyKey: `unit:${us.unit}:${ch.chapterNo}`,
@@ -462,10 +478,9 @@ async function getCatalog(args: {
     const stories = await buildRegionStories(args.region);
     return { stories };
   } catch {
+    // エラー文言はページUIの一部なので常に日本語。
     throw new Error(
-      args.region === "en"
-        ? "Could not load the story list from the source. Please try again."
-        : "取得元からストーリー一覧を読み込めませんでした。再度お試しください。",
+      "取得元からストーリー一覧を読み込めませんでした。再度お試しください。",
     );
   }
 }
@@ -486,11 +501,9 @@ async function getScenario(args: {
     loadCharacter2dFull(args.region),
   ]);
   if (!res.ok) {
-    throw new Error(
-      args.region === "en"
-        ? "This episode's English text could not be loaded."
-        : "この話の本文を取得できませんでした。",
-    );
+    // エラー文言はページUIの一部なので常に日本語。日本語版の本文への
+    // フォールバックはしない（英語版にない話は表示しない）。
+    throw new Error("この話の本文を取得できませんでした。");
   }
   const data = (await res.json()) as {
     ScenarioId?: string;
@@ -575,11 +588,7 @@ async function getScenario(args: {
     });
   });
   if (lines.length === 0) {
-    throw new Error(
-      args.region === "en"
-        ? "No dialogue text was found for this episode."
-        : "この話の本文が見つかりませんでした。",
-    );
+    throw new Error("この話の本文が見つかりませんでした。");
   }
 
   const timeline: TimelineItem[] = [];

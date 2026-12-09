@@ -139,14 +139,13 @@ function matchesUnitFilter(s: Story, filter: string): boolean {
 
 function UnitChips({
   story,
-  region,
   detail,
 }: {
   story: Story;
-  region: Region;
   detail?: boolean;
 }) {
-  const jp = region === "jp";
+  // ユニット名はページUIの一部なので常に日本語表示。
+  const jp = true;
   // Exactly one chip per story: its focus unit, or "混合 / Mixed" for
   // shuffle events. No sub-unit chips are shown.
   const meta = unitMeta(story.unit ?? (story.kind === "event" ? "mixed" : null));
@@ -169,10 +168,12 @@ function UnitChips({
   );
 }
 
-function fmtDate(ms: number | null, region: Region): string {
+// 日付はページUIの一部なので常に日本語表示。region（ストーリー内容の
+// 言語）には依存しない。
+function fmtDate(ms: number | null): string {
   if (ms == null) return "";
   try {
-    return new Intl.DateTimeFormat(region === "jp" ? "ja-JP" : "en-US", {
+    return new Intl.DateTimeFormat("ja-JP", {
       year: "numeric",
       month: "short",
       day: "numeric",
@@ -200,24 +201,196 @@ function savePref(key: string, value: string) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// リロードしてもホームに戻らないための画面状態の保存。
+// 画面状態（タブ・絞り込み・検索・開いているストーリー／話・全話連続）は
+// URLのハッシュ（#lang=..&tab=..&story=..&ep=..&all=1）と localStorage の
+// 両方に保存する。ハッシュがあれば共有リンクとしても使え、ブラウザの
+// 戻る／進む（hashchange）でも復元できる。ハッシュが空のときは
+// localStorage の前回状態から復元する。音声の再生位置までは復元しない。
+// ---------------------------------------------------------------------------
+type NavState = {
+  tab: Tab;
+  unitFilter: string;
+  query: string;
+  selectedKey: string | null;
+  episodeIdx: number | null;
+  continuous: boolean;
+};
+type SavedNav = Partial<NavState> & { region?: Region; sort?: SortOrder };
+const NAV_KEY = "sekai-nav-v1";
+
+function parseNavHash(): SavedNav | null {
+  try {
+    const raw = window.location.hash.replace(/^#/, "");
+    if (!raw) return null;
+    const params = new URLSearchParams(raw);
+    const out: SavedNav = {};
+    const tab = params.get("tab");
+    if (tab === "event" || tab === "unit" || tab === "fav") out.tab = tab;
+    const unit = params.get("unit");
+    if (unit) out.unitFilter = unit;
+    const q = params.get("q");
+    if (q != null) out.query = q;
+    const story = params.get("story");
+    if (story) out.selectedKey = story;
+    const ep = params.get("ep");
+    if (ep != null) {
+      const n = Number(ep);
+      if (Number.isInteger(n) && n >= 0) out.episodeIdx = n;
+    }
+    if (params.get("all") === "1") out.continuous = true;
+    const lang = params.get("lang");
+    if (lang === "jp" || lang === "en") out.region = lang;
+    const sort = params.get("sort");
+    if (sort === "asc" || sort === "desc") out.sort = sort;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function loadNav(): SavedNav | null {
+  try {
+    const raw = window.localStorage.getItem(NAV_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const o = parsed as Record<string, unknown>;
+    const out: SavedNav = {};
+    if (o.tab === "event" || o.tab === "unit" || o.tab === "fav") out.tab = o.tab;
+    if (typeof o.unitFilter === "string") out.unitFilter = o.unitFilter;
+    if (typeof o.query === "string") out.query = o.query;
+    if (typeof o.selectedKey === "string") out.selectedKey = o.selectedKey;
+    if (typeof o.episodeIdx === "number" && Number.isInteger(o.episodeIdx) && o.episodeIdx >= 0)
+      out.episodeIdx = o.episodeIdx;
+    if (o.continuous === true) out.continuous = true;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function buildNavHash(args: {
+  region: Region;
+  sort: SortOrder;
+  tab: Tab;
+  unitFilter: string;
+  query: string;
+  selectedKey: string | null;
+  episodeIdx: number | null;
+  continuous: boolean;
+}): string {
+  const params = new URLSearchParams();
+  params.set("lang", args.region);
+  if (args.tab !== "event") params.set("tab", args.tab);
+  if (args.unitFilter !== "all") params.set("unit", args.unitFilter);
+  if (args.sort !== "asc") params.set("sort", args.sort);
+  if (args.query.trim()) params.set("q", args.query.trim());
+  if (args.selectedKey) {
+    params.set("story", args.selectedKey);
+    if (args.continuous) params.set("all", "1");
+    else if (args.episodeIdx != null) params.set("ep", String(args.episodeIdx));
+  }
+  return params.toString();
+}
+
+function navViewKey(args: {
+  tab: Tab;
+  selectedKey: string | null;
+  episodeIdx: number | null;
+  continuous: boolean;
+}): string {
+  if (args.continuous && args.selectedKey) return `all:${args.selectedKey}`;
+  if (args.episodeIdx != null && args.selectedKey)
+    return `ep:${args.selectedKey}:${args.episodeIdx}`;
+  if (args.selectedKey) return `detail:${args.selectedKey}`;
+  return `list:${args.tab}`;
+}
+
 export function App() {
   const queryClient = useQueryClient();
-  const [region, setRegion] = useState<Region>(() => loadPref<Region>("sekai-region", "jp"));
-  const [sort, setSort] = useState<SortOrder>(() => loadPref<SortOrder>("sekai-sort", "asc"));
-  const [tab, setTab] = useState<Tab>("event");
-  const [unitFilter, setUnitFilter] = useState<string>("all");
-  const [query, setQuery] = useState("");
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [episodeIdx, setEpisodeIdx] = useState<number | null>(null);
-  const [continuous, setContinuous] = useState(false);
+  // 初回だけハッシュ（あれば）→ localStorage の順で前回の画面状態を読む。
+  const [savedNav] = useState<SavedNav | null>(() => parseNavHash() ?? loadNav());
+  const [region, setRegion] = useState<Region>(
+    () => savedNav?.region ?? loadPref<Region>("sekai-region", "jp"),
+  );
+  const [sort, setSort] = useState<SortOrder>(
+    () => savedNav?.sort ?? loadPref<SortOrder>("sekai-sort", "asc"),
+  );
+  const [tab, setTab] = useState<Tab>(savedNav?.tab ?? "event");
+  const [unitFilter, setUnitFilter] = useState<string>(savedNav?.unitFilter ?? "all");
+  const [query, setQuery] = useState(savedNav?.query ?? "");
+  const [selectedKey, setSelectedKey] = useState<string | null>(savedNav?.selectedKey ?? null);
+  const [episodeIdx, setEpisodeIdx] = useState<number | null>(savedNav?.episodeIdx ?? null);
+  const [continuous, setContinuous] = useState(savedNav?.continuous ?? false);
 
   useEffect(() => savePref("sekai-region", region), [region]);
   useEffect(() => savePref("sekai-sort", sort), [sort]);
+
+  // 画面状態が変わるたびにハッシュと localStorage へ保存する。画面の
+  // 切り替え（詳細／話／全話連続）は履歴に残し（戻るボタンで一覧へ
+  // 戻れる）、タブ・絞り込み・検索の変更は履歴を増やさず置き換える。
+  const viewKeyRef = useRef<string>(
+    navViewKey({ tab, selectedKey, episodeIdx, continuous }),
+  );
+  const fromHashRef = useRef(false);
+  const firstSyncRef = useRef(true);
   useEffect(() => {
-    setSelectedKey(null);
-    setEpisodeIdx(null);
-    setContinuous(false);
-  }, [region]);
+    try {
+      window.localStorage.setItem(
+        NAV_KEY,
+        JSON.stringify({ tab, unitFilter, query, selectedKey, episodeIdx, continuous }),
+      );
+    } catch {
+      /* ignore */
+    }
+    const hash = buildNavHash({ region, sort, tab, unitFilter, query, selectedKey, episodeIdx, continuous });
+    const current = window.location.hash.replace(/^#/, "");
+    const viewKey = navViewKey({ tab, selectedKey, episodeIdx, continuous });
+    const viewChanged = !firstSyncRef.current && viewKey !== viewKeyRef.current && !fromHashRef.current;
+    firstSyncRef.current = false;
+    fromHashRef.current = false;
+    if (current === hash) {
+      viewKeyRef.current = viewKey;
+      return;
+    }
+    try {
+      if (viewChanged) window.history.pushState(null, "", `#${hash}`);
+      else window.history.replaceState(null, "", `#${hash}`);
+    } catch {
+      /* ignore */
+    }
+    viewKeyRef.current = viewKey;
+  }, [region, sort, tab, unitFilter, query, selectedKey, episodeIdx, continuous]);
+
+  // ブラウザの戻る／進むやハッシュの直接編集で画面状態を復元する。
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = parseNavHash();
+      fromHashRef.current = true;
+      if (!parsed) {
+        setTab("event");
+        setUnitFilter("all");
+        setQuery("");
+        setSelectedKey(null);
+        setEpisodeIdx(null);
+        setContinuous(false);
+        return;
+      }
+      if (parsed.region) setRegion(parsed.region);
+      if (parsed.sort) setSort(parsed.sort);
+      setTab(parsed.tab ?? "event");
+      setUnitFilter(parsed.unitFilter ?? "all");
+      setQuery(parsed.query ?? "");
+      setSelectedKey(parsed.selectedKey ?? null);
+      setEpisodeIdx(parsed.episodeIdx ?? null);
+      setContinuous(parsed.continuous ?? false);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const catalog = useQuery({
     queryKey: ["catalog", region],
@@ -270,6 +443,24 @@ export function App() {
     [stories, selectedKey],
   );
 
+  // 言語を切り替えたとき、開いていたストーリーが新しい言語のカタログに
+  // なければ（＝英語版にない日本版限定のストーリーなど）一覧へ戻す。
+  // ある場合はそのまま同じストーリー／話に留まる。リロード直後も同じ
+  // 判定で、存在しない storyKey は一覧へ戻す。
+  useEffect(() => {
+    if (!catalog.isSuccess) return;
+    if (selectedKey != null && !stories.some((st) => st.storyKey === selectedKey)) {
+      setSelectedKey(null);
+      setEpisodeIdx(null);
+      setContinuous(false);
+      return;
+    }
+    if (selected != null && episodeIdx != null && episodeIdx >= selected.episodes.length) {
+      setEpisodeIdx(null);
+      setContinuous(false);
+    }
+  }, [catalog.isSuccess, stories, selectedKey, selected, episodeIdx]);
+
   const q = query.trim().toLowerCase();
   const matchesQuery = (s: Story) =>
     q === "" ||
@@ -300,7 +491,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stories, favSet, q, sort, unitFilter]);
 
-  const jp = region === "jp";
+  const jp = true; // ページのUIは常に日本語。region はストーリー内容の言語だけを決める。
   const t = {
     searchPh: jp ? "タイトル・あらすじで検索" : "Search titles & outlines",
     events: jp ? "イベント" : "Events",
@@ -450,11 +641,11 @@ export function App() {
               />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[var(--dim)]">
-              <UnitChips story={selected} region={region} detail />
+              <UnitChips story={selected} detail />
               {selected.kind === "event" && selected.startAt != null && (
                 <span>
-                  {t.period}: {fmtDate(selected.startAt, region)} –{" "}
-                  {fmtDate(selected.closedAt, region)}
+                  {t.period}: {fmtDate(selected.startAt)} –{" "}
+                  {fmtDate(selected.closedAt)}
                 </span>
               )}
               <span>
@@ -543,8 +734,11 @@ export function App() {
             <div
               className="flex overflow-hidden rounded-full bg-white/25 p-1 backdrop-blur"
               role="group"
-              aria-label={jp ? "言語設定" : "Language"}
+              aria-label="ストーリーの言語"
             >
+              <span className="px-2 py-1.5 text-xs font-bold text-white">
+                ストーリー
+              </span>
               {(["jp", "en"] as Region[]).map((r) => (
                 <button
                   key={r}
@@ -681,7 +875,6 @@ export function App() {
               <StoryCard
                 key={`${s.kind}:${s.storyKey}`}
                 story={s}
-                region={region}
                 isFav={favSet.has(s.storyKey)}
                 episodesLabel={t.episodes}
                 onOpen={() => {
@@ -894,7 +1087,6 @@ function FavButton({
 
 function StoryCard({
   story,
-  region,
   isFav,
   episodesLabel,
   onOpen,
@@ -902,7 +1094,6 @@ function StoryCard({
   favLabel,
 }: {
   story: Story;
-  region: Region;
   isFav: boolean;
   episodesLabel: string;
   onOpen: () => void;
@@ -935,9 +1126,9 @@ function StoryCard({
           <FavButton active={isFav} label={favLabel} onClick={onToggleFav} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--dim)]">
-          <UnitChips story={story} region={region} />
+          <UnitChips story={story} />
           {story.kind === "event" && story.startAt != null && (
-            <span>{fmtDate(story.startAt, region)}</span>
+            <span>{fmtDate(story.startAt)}</span>
           )}
           <span>
             {story.episodes.length} {episodesLabel}
@@ -1981,7 +2172,7 @@ function Reader({
     return map;
   }, [scenario.data]);
 
-  const jp = region === "jp";
+  const jp = true; // ページのUIは常に日本語。region はストーリー内容の言語だけを決める。
   const meta = unitMeta(story.unit);
   const autoActive = status === "playing" || status === "paused";
   const talkCount = lines.length;
@@ -2397,7 +2588,7 @@ function ContinuousReader({
   onBack: () => void;
   t: ReaderT;
 }) {
-  const jp = region === "jp";
+  const jp = true; // ページのUIは常に日本語。region はストーリー内容の言語だけを決める。
   const meta = unitMeta(story.unit);
   const episodeCount = story.episodes.length;
 
@@ -3262,7 +3453,7 @@ function ContinuousReader({
             {story.title}
           </h1>
           <div className="mt-2">
-            <UnitChips story={story} region={region} detail />
+            <UnitChips story={story} detail />
           </div>
         </div>
 
@@ -3463,7 +3654,6 @@ function ContinuousReader({
             key={ep.scenarioId}
             story={story}
             episode={ep}
-            region={region}
             data={episodesData[epIdx] ?? null}
             isPending={scenarioQueries[epIdx]?.isPending ?? true}
             isError={scenarioQueries[epIdx]?.isError ?? false}
@@ -3499,7 +3689,6 @@ function ContinuousReader({
 function ContinuousEpisodeSection({
   story,
   episode,
-  region,
   data,
   isPending,
   isError,
@@ -3517,7 +3706,6 @@ function ContinuousEpisodeSection({
 }: {
   story: Story;
   episode: Episode;
-  region: Region;
   data: ScenarioData | null;
   isPending: boolean;
   isError: boolean;
@@ -3533,7 +3721,7 @@ function ContinuousEpisodeSection({
   registerLine: (lineIdx: number, el: HTMLElement | null) => void;
   t: ReaderT;
 }) {
-  const jp = region === "jp";
+  const jp = true; // ページのUIは常に日本語。region はストーリー内容の言語だけを決める。
   const meta = unitMeta(story.unit);
   const lines = data?.lines ?? [];
 
