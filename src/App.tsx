@@ -10,8 +10,11 @@ ArrowDownNarrowWide,
 ArrowUpNarrowWide,
 BookOpen,
 CheckCircle2,
+Check,
 ChevronLeft,
 ChevronRight,
+Heart,
+Home,
 ImageOff,
 Library,
 List,
@@ -20,19 +23,19 @@ Pause,
 Play,
 RotateCcw,
 Search,
+Settings,
 SkipBack,
 SkipForward,
-Sparkles,
 Square,
-Star,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 
 type Story = ApiResponse<typeof api, "getCatalog">["stories"][number];
 type Episode = Story["episodes"][number];
 type Region = "jp" | "en";
-type Tab = "event" | "unit" | "fav";
+type Tab = "all" | "event" | "unit" | "fav";
 type SortOrder = "asc" | "desc";
+type Screen = "home" | "list" | "settings";
 
 const UNITS: Record<
   string,
@@ -200,9 +203,155 @@ function savePref(key: string, value: string) {
   }
 }
 
+
+type NavTarget = "home" | "library" | "settings" | "fav";
+
+// Shared chrome (mock v2): sticky white top bar with brand + desktop nav,
+// and a fixed 4-item bottom nav on phones. No emoji; lucide icons only.
+function TopBar({
+  screen,
+  onNav,
+  jp,
+  t,
+}: {
+  screen: Screen;
+  onNav: (target: NavTarget) => void;
+  jp: boolean;
+  t: { home: string; library: string; favs: string; settings: string };
+}) {
+  const items = [
+    { key: "home", label: t.home, icon: Home },
+    { key: "library", label: t.library, icon: Library },
+    { key: "fav", label: t.favs, icon: Heart },
+    { key: "settings", label: t.settings, icon: Settings },
+  ] as const;
+  return (
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-white/85 pt-safe backdrop-blur">
+      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-8">
+        <button
+          type="button"
+          onClick={() => onNav("home")}
+          className="flex min-w-0 items-center gap-2.5 text-left"
+          aria-label={t.home}
+        >
+          <span
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] font-display text-lg font-extrabold text-white"
+            style={{
+              background:
+                "linear-gradient(135deg, #33ccbb, #6c5ce7 55%, #ff88bb)",
+            }}
+          >
+            S
+          </span>
+          <span className="min-w-0">
+            <span className="block whitespace-nowrap font-display text-base font-extrabold leading-tight">
+              {jp ? "セカイ ストーリー" : "Sekai Story"}
+            </span>
+            <span className="block text-[10px] font-bold tracking-[0.14em] text-[var(--dim)]">
+              PROJECT SEKAI STORY
+            </span>
+          </span>
+        </button>
+        <nav className="ml-2 hidden gap-1 md:flex" aria-label={t.library}>
+          {items.map(({ key, label }) => {
+            const active =
+              (key === "home" && screen === "home") ||
+              (key === "library" && screen === "list") ||
+              (key === "settings" && screen === "settings");
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => onNav(key)}
+                className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold transition ${
+                  active
+                    ? "bg-[var(--text)] text-white"
+                    : "text-[var(--dim)] hover:bg-[var(--surface-soft)]"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNav("settings")}
+            aria-label={t.settings}
+            aria-pressed={screen === "settings"}
+            className={`flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] ring-1 ring-[var(--border)] transition ${
+              screen === "settings" ? "text-[var(--accent-strong)] ring-[var(--accent)]" : "text-[var(--text)]"
+            }`}
+          >
+            <Settings size={20} />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function BottomNav({
+  screen,
+  onNav,
+  t,
+}: {
+  screen: Screen;
+  onNav: (target: NavTarget) => void;
+  t: { home: string; library: string; favs: string; settings: string };
+}) {
+  const items = [
+    { key: "home", label: t.home, icon: Home },
+    { key: "library", label: t.library, icon: Library },
+    { key: "fav", label: t.favs, icon: Heart },
+    { key: "settings", label: t.settings, icon: Settings },
+  ] as const;
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--border)] bg-white/92 pb-safe backdrop-blur md:hidden">
+      <div className="mx-auto flex max-w-[520px]">
+        {items.map(({ key, label, icon: Icon }) => {
+          const active =
+            (key === "home" && screen === "home") ||
+            (key === "library" && screen === "list") ||
+            (key === "settings" && screen === "settings");
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-current={active ? "page" : undefined}
+              onClick={() => onNav(key)}
+              className={`flex min-h-[58px] flex-1 flex-col items-center justify-center gap-0.5 whitespace-nowrap px-1 py-2 text-[11px] font-bold ${
+                active ? "text-[var(--accent-strong)]" : "text-[var(--dim)]"
+              }`}
+            >
+              <Icon size={21} />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
-  const [region, setRegion] = useState<Region>(() => loadPref<Region>("sekai-region", "jp"));
+  // Server and language are independent settings (mock v2):
+  //  - server ("jp" | "en") picks the data source: JP master DB + JP
+  //    assets, or the global (EN) master DB + EN assets. Story titles
+  //    and dialogue text therefore follow the server's language.
+  //  - lang ("jp" | "en") picks only the interface language (buttons,
+  //    labels, unit names, dates). Existing users keep their previous
+  //    region as both defaults.
+  const [server, setServer] = useState<Region>(() =>
+    loadPref<Region>("sekai-region", "jp"),
+  );
+  const [lang, setLang] = useState<Region>(() =>
+    loadPref<Region>("sekai-lang", loadPref<Region>("sekai-region", "jp")),
+  );
+  const [screen, setScreen] = useState<Screen>("home");
   const [sort, setSort] = useState<SortOrder>(() => loadPref<SortOrder>("sekai-sort", "asc"));
   const [tab, setTab] = useState<Tab>("event");
   const [unitFilter, setUnitFilter] = useState<string>("all");
@@ -211,17 +360,18 @@ export function App() {
   const [episodeIdx, setEpisodeIdx] = useState<number | null>(null);
   const [continuous, setContinuous] = useState(false);
 
-  useEffect(() => savePref("sekai-region", region), [region]);
+  useEffect(() => savePref("sekai-region", server), [server]);
+  useEffect(() => savePref("sekai-lang", lang), [lang]);
   useEffect(() => savePref("sekai-sort", sort), [sort]);
   useEffect(() => {
     setSelectedKey(null);
     setEpisodeIdx(null);
     setContinuous(false);
-  }, [region]);
+  }, [server]);
 
   const catalog = useQuery({
-    queryKey: ["catalog", region],
-    queryFn: () => api.getCatalog({ region }),
+    queryKey: ["catalog", server],
+    queryFn: () => api.getCatalog({ region: server }),
   });
   const favorites = useQuery({
     queryKey: ["favorites"],
@@ -300,7 +450,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stories, favSet, q, sort, unitFilter]);
 
-  const jp = region === "jp";
+  const jp = lang === "jp";
   const t = {
     searchPh: jp ? "タイトル・あらすじで検索" : "Search titles & outlines",
     events: jp ? "イベント" : "Events",
@@ -311,7 +461,7 @@ export function App() {
     oldest: jp ? "古い順" : "Oldest first",
     newest: jp ? "新しい順" : "Newest first",
     episodes: jp ? "話" : "episodes",
-    noFav: jp ? "まだお気に入りがありません。カードの星マークから追加できます。" : "No favorites yet. Tap the star on any story card.",
+    noFav: jp ? "まだお気に入りがありません。カードのハートから追加できます。" : "No favorites yet. Tap the heart on any story card.",
     noResults: jp ? "条件に合うストーリーが見つかりませんでした。" : "No stories match your filters.",
     loading: jp ? "読み込み中…" : "Loading…",
     loadError: jp ? "一覧の読み込みに失敗しました。" : "Failed to load the catalog.",
@@ -367,18 +517,65 @@ export function App() {
     continuousHint: jp
       ? "押すと、第1話から最後の話まで連続で再生します。各話の音声（ボイスと効果音）は話ごとに読み込んで1本にまとめられ、次の話の音声は前の話の再生中に先読みします。音声のない・取得できない行は短い間隔でスキップします（BGMは含みません）。画面を消したり他のアプリを開いたりしても再生は続きます。"
       : "Plays every episode in order, from the first to the last. Each episode's audio (voices and sound effects) is loaded and merged into a single track, and the next episode's audio is preloaded while the current one plays. Lines with no audio, or whose audio cannot be loaded, are skipped after a short pause (BGM not included). Playback continues even if you turn off the screen or switch apps.",
+    home: jp ? "ホーム" : "Home",
+    library: jp ? "ライブラリ" : "Library",
+    settings: jp ? "設定" : "Settings",
+    homeTitle: jp ? "読みたい物語に、迷わずたどり着く。" : "Find the story you want, without getting lost.",
+    homeSub: jp
+      ? "イベントストーリーとユニットストーリーを、ひとつの場所で。続きから読む、ユニットで探す、お気に入りを集める。"
+      : "Event stories and unit stories, all in one place. Pick up where you left off, browse by unit, or collect favorites.",
+    searchAll: jp ? "ストーリー名・キーワードで検索" : "Search by story title or keyword",
+    newStories: jp ? "新着ストーリー" : "New stories",
+    viewAll: jp ? "すべて見る" : "View all",
+    unitsBrowse: jp ? "ユニットから探す" : "Browse by unit",
+    serverLabel: jp ? "サーバー" : "Server",
+    langLabel: jp ? "表示言語" : "Language",
+    jpServer: jp ? "日本サーバー" : "Japanese server",
+    globalServer: jp ? "グローバルサーバー" : "Global server",
+    jpLang: jp ? "日本語" : "Japanese",
+    enLang: jp ? "English" : "English",
+    currentServer: jp ? "現在のサーバー" : "Current server",
+    currentLang: jp ? "現在の表示言語" : "Current language",
+    serverNote: jp
+      ? "ストーリーのタイトルと本文は、選んだサーバーの言語で表示されます。"
+      : "Story titles and text are shown in the selected server's language.",
+    langNote: jp
+      ? "表示言語は画面の表示だけを切り替えます。サーバーは変わりません。"
+      : "Language changes only the interface language. The server stays the same.",
+    settingsDesc: jp
+      ? "サーバーと表示言語は、それぞれ個別に変更できます。一方を変えても、もう一方は変わりません。"
+      : "Server and language can each be changed independently. Changing one does not change the other.",
+    allTypes: jp ? "すべて" : "All",
+    favCount: jp ? "件のお気に入り" : "favorites",
+    readFirst: jp ? "最初から読む" : "Read from the start",
+    favAdd: jp ? "お気に入り" : "Favorite",
+    favAdded: jp ? "お気に入り済み" : "Favorited",
   };
 
   const toggleFav = (s: Story) =>
     favMutation.mutate({ favKey: s.storyKey, favorite: !favSet.has(s.storyKey) });
 
+  const goNav = (target: NavTarget) => {
+    if (target === "fav") {
+      setTab("fav");
+      setScreen("list");
+    } else if (target === "library") {
+      setTab("all");
+      setScreen("list");
+    } else {
+      setScreen(target);
+    }
+  };
+
+
   // ------------------------------------------------- continuous (all eps)
   if (selected && continuous) {
     return (
       <ContinuousReader
-        key={`${region}:${selected.storyKey}`}
+        key={`${server}:${selected.storyKey}`}
         story={selected}
-        region={region}
+        region={server}
+        lang={lang}
         isFav={favSet.has(selected.storyKey)}
         onToggleFav={() => toggleFav(selected)}
         onBack={() => setContinuous(false)}
@@ -396,7 +593,8 @@ export function App() {
           story={selected}
           episode={ep}
           episodeIdx={episodeIdx}
-          region={region}
+          region={server}
+          lang={lang}
           isFav={favSet.has(selected.storyKey)}
           onToggleFav={() => toggleFav(selected)}
           onBack={() => setEpisodeIdx(null)}
@@ -417,7 +615,8 @@ export function App() {
     const meta = unitMeta(selected.unit);
     return (
       <div className="min-h-screen bg-[var(--bg)]">
-        <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-safe">
+        <TopBar screen="list" onNav={goNav} jp={jp} t={t} />
+        <div className="mx-auto w-full max-w-3xl px-4 pb-28 md:pb-16">
           <button
             type="button"
             onClick={() => {
@@ -442,22 +641,15 @@ export function App() {
             className="mt-4 rounded-[var(--radius)] p-5"
             style={{ background: meta ? meta.soft : "var(--surface-soft)" }}
           >
-            <div className="flex items-start justify-between gap-3">
-              <h1 className="font-display text-2xl font-extrabold leading-snug">
-                {selected.title}
-              </h1>
-              <FavButton
-                active={favSet.has(selected.storyKey)}
-                label={jp ? "お気に入り" : "Favorite"}
-                onClick={() => toggleFav(selected)}
-              />
-            </div>
+            <h1 className="font-display text-2xl font-extrabold leading-snug">
+              {selected.title}
+            </h1>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[var(--dim)]">
-              <UnitChips story={selected} region={region} detail />
+              <UnitChips story={selected} region={lang} detail />
               {selected.kind === "event" && selected.startAt != null && (
                 <span>
-                  {t.period}: {fmtDate(selected.startAt, region)} –{" "}
-                  {fmtDate(selected.closedAt, region)}
+                  {t.period}: {fmtDate(selected.startAt, lang)} –{" "}
+                  {fmtDate(selected.closedAt, lang)}
                 </span>
               )}
               <span>
@@ -476,19 +668,42 @@ export function App() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setContinuous(true)}
-            className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 py-3.5 font-display text-base font-extrabold text-white shadow-sm transition hover:bg-[var(--accent-strong)]"
-          >
-            <Play size={19} />
-            {t.watchAll}
-            <span className="text-sm font-bold text-white/85">
-              {jp
-                ? `第1話〜第${selected.episodes.length}話`
-                : `Episodes 1–${selected.episodes.length}`}
-            </span>
-          </button>
+          <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => setEpisodeIdx(0)}
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-3 font-display text-[15px] font-extrabold text-white shadow-sm transition hover:bg-[var(--accent-strong)]"
+            >
+              <Play size={18} />
+              {t.readFirst}
+            </button>
+            <button
+              type="button"
+              onClick={() => setContinuous(true)}
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--text)] px-4 py-3 font-display text-[15px] font-extrabold text-white shadow-sm transition"
+            >
+              <BookOpen size={18} />
+              {t.watchAll}
+              <span className="text-[13px] font-bold text-white/85">
+                {jp
+                  ? `第1話〜第${selected.episodes.length}話`
+                  : `1–${selected.episodes.length}`}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={favSet.has(selected.storyKey)}
+              onClick={() => toggleFav(selected)}
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--surface)] px-4 py-3 text-[15px] font-bold text-[var(--accent-strong)] shadow-sm ring-1 ring-[var(--border)] transition"
+            >
+              <Heart
+                size={18}
+                style={{ color: "var(--pink)" }}
+                fill={favSet.has(selected.storyKey) ? "var(--pink)" : "none"}
+              />
+              {favSet.has(selected.storyKey) ? t.favAdded : t.favAdd}
+            </button>
+          </div>
 
           <h2 className="mt-6 flex items-center gap-2 font-display text-lg font-bold">
             <BookOpen size={20} className="text-[var(--accent-strong)]" />
@@ -520,136 +735,524 @@ export function App() {
             ))}
           </ol>
         </div>
+        <BottomNav screen="list" onNav={goNav} t={t} />
       </div>
     );
   }
 
   // --------------------------------------------------------------- list view
   const listForTab =
-    tab === "event" ? visibleEvents : tab === "unit" ? visibleUnits : visibleFavs;
+    tab === "event"
+      ? visibleEvents
+      : tab === "unit"
+        ? visibleUnits
+        : tab === "fav"
+          ? visibleFavs
+          : [...visibleEvents, ...visibleUnits];
 
-  return (
-    <div className="min-h-screen bg-[var(--bg)]">
-      <header
-        className="pt-safe"
-        style={{
-          background:
-            "linear-gradient(135deg, #7fdcff 0%, #4cc3ff 45%, #b18cff 100%)",
-        }}
-      >
-        <div className="mx-auto w-full max-w-6xl px-4 pb-5 pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="flex items-center gap-2 font-display text-xl font-extrabold text-white drop-shadow-sm">
-              <Sparkles size={22} />
-              {jp ? "ストーリーライブラリ" : "Story Library"}
+  const unitCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const st of stories) {
+      const code = st.unit ?? "mixed";
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return counts;
+  }, [stories]);
+
+  const openStory = (st: Story) => {
+    setSelectedKey(st.storyKey);
+    setEpisodeIdx(null);
+    setContinuous(false);
+  };
+
+  // ------------------------------------------------------------------ home
+  if (screen === "home") {
+    const newest = [...sortedEvents].reverse().slice(0, 6);
+    const favPreview = visibleFavs.slice(0, 3);
+    const unitCards: { code: string; jp: string; en: string; color: string; soft: string }[] = [
+      ...Object.entries(UNITS).map(([code, m]) => ({
+        code,
+        jp: m.jp,
+        en: m.en,
+        color: m.color,
+        soft: m.soft,
+      })),
+      { code: "mixed", jp: t.mixed, en: "Mixed", color: "#64798a", soft: "#eef2f5" },
+    ];
+    return (
+      <div className="min-h-screen bg-[var(--bg)]">
+        <TopBar screen={screen} onNav={goNav} jp={jp} t={t} />
+        <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-2 md:pb-16 sm:px-8">
+          <div className="pt-8">
+            <h1 className="text-[clamp(28px,5vw,44px)] font-black leading-[1.3] tracking-[-0.01em]">
+              {jp ? (
+                <>
+                  読みたい物語に、
+                  <span className="bg-[linear-gradient(90deg,#0ea99b,#6c5ce7,#e85d8a)] bg-clip-text text-transparent">
+                    迷わずたどり着く。
+                  </span>
+                </>
+              ) : (
+                <span className="bg-[linear-gradient(90deg,#0ea99b,#6c5ce7,#e85d8a)] bg-clip-text text-transparent">
+                  {t.homeTitle}
+                </span>
+              )}
+            </h1>
+            <p className="mt-2.5 max-w-[560px] text-[15px] text-[var(--dim)]">
+              {t.homeSub}
             </p>
-            <div
-              className="flex overflow-hidden rounded-full bg-white/25 p-1 backdrop-blur"
-              role="group"
-              aria-label={jp ? "言語設定" : "Language"}
+            <form
+              className="mt-5 flex max-w-[640px] items-center gap-2.5 rounded-full bg-[var(--surface)] py-1.5 pl-[18px] pr-1.5 shadow-[var(--shadow)] ring-1 ring-[var(--border)]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setTab("all");
+                setScreen("list");
+              }}
             >
-              {(["jp", "en"] as Region[]).map((r) => (
+              <Search size={19} className="shrink-0 text-[var(--dim)]" />
+              <input
+                type="search"
+                aria-label={t.searchAll}
+                placeholder={t.searchAll}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[var(--dim)]"
+              />
+              <button
+                type="submit"
+                className="min-h-11 shrink-0 whitespace-nowrap rounded-full bg-[var(--text)] px-5 py-2.5 text-sm font-extrabold text-white"
+              >
+                {jp ? "検索" : "Search"}
+              </button>
+            </form>
+            <div className="mt-3.5 grid max-w-[640px] grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setScreen("settings")}
+                className="flex min-w-0 items-center gap-2.5 rounded-[var(--radius-s)] bg-[var(--surface)] px-3.5 py-2.5 text-left ring-1 ring-[var(--border)]"
+              >
+                <Library size={20} className="shrink-0 text-[var(--accent-strong)]" />
+                <span className="min-w-0">
+                  <span className="block text-[10px] font-extrabold tracking-[0.1em] text-[var(--dim)]">
+                    {t.serverLabel}
+                  </span>
+                  <span className="block truncate text-[13px] font-bold">
+                    {server === "jp" ? t.jpServer : t.globalServer}
+                  </span>
+                </span>
+                <ChevronRight size={16} className="ml-auto shrink-0 text-[var(--dim)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen("settings")}
+                className="flex min-w-0 items-center gap-2.5 rounded-[var(--radius-s)] bg-[var(--surface)] px-3.5 py-2.5 text-left ring-1 ring-[var(--border)]"
+              >
+                <BookOpen size={20} className="shrink-0 text-[var(--accent-strong)]" />
+                <span className="min-w-0">
+                  <span className="block text-[10px] font-extrabold tracking-[0.1em] text-[var(--dim)]">
+                    {t.langLabel}
+                  </span>
+                  <span className="block truncate text-[13px] font-bold">
+                    {lang === "jp" ? t.jpLang : t.enLang}
+                  </span>
+                </span>
+                <ChevronRight size={16} className="ml-auto shrink-0 text-[var(--dim)]" />
+              </button>
+            </div>
+          </div>
+
+          <section className="pt-7">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <h2 className="text-xl font-black">{t.unitsBrowse}</h2>
+            </div>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              {unitCards.map((u) => (
                 <button
-                  key={r}
+                  key={u.code}
                   type="button"
-                  aria-pressed={region === r}
-                  onClick={() => setRegion(r)}
-                  className={`rounded-full px-4 py-1.5 font-display text-sm font-extrabold transition ${
-                    region === r
-                      ? "bg-white text-[#008fc4] shadow"
-                      : "text-white hover:bg-white/20"
-                  }`}
+                  onClick={() => {
+                    setUnitFilter(u.code);
+                    setTab("all");
+                    setScreen("list");
+                  }}
+                  className="flex min-h-[104px] w-full flex-col justify-end gap-0.5 rounded-[var(--radius)] p-[18px] text-left text-white shadow-[var(--shadow)]"
+                  style={{
+                    background: `linear-gradient(135deg, ${u.soft}, ${u.color} 55%, ${u.color})`,
+                  }}
                 >
-                  {r === "jp" ? "日本語 JP" : "English EN"}
+                  <span className="text-[15px] font-extrabold leading-[1.35]">
+                    {jp ? u.jp : u.en}
+                  </span>
+                  <span className="text-xs opacity-85">
+                    {u.en} · {unitCounts.get(u.code) ?? 0}{" "}
+                    {jp ? "件" : "stories"}
+                  </span>
                 </button>
               ))}
             </div>
-          </div>
+          </section>
 
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <label className="relative flex-1">
-              <Search
-                size={18}
-                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7d99ab]"
-              />
-              <input
-                type="search"
-                aria-label={t.searchPh}
-                placeholder={t.searchPh}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full rounded-full bg-white py-2.5 pl-10 pr-4 text-[15px] shadow-sm outline-none ring-[var(--accent)] placeholder:text-[#93aeba] focus:ring-2"
-              />
-            </label>
-            <div className="flex gap-2">
-              <label className="relative flex-1 sm:flex-none">
-                <span className="sr-only">{jp ? "ユニットで絞り込み" : "Filter by unit"}</span>
-                <select
-                  aria-label={jp ? "ユニットで絞り込み" : "Filter by unit"}
-                  value={unitFilter}
-                  onChange={(e) => setUnitFilter(e.target.value)}
-                  className="w-full appearance-none rounded-full bg-white py-2.5 pl-4 pr-9 text-sm font-bold shadow-sm outline-none sm:w-auto"
-                >
-                  <option value="all">{t.allUnits}</option>
-                  {Object.entries(UNITS).map(([code, m]) => (
-                    <option key={code} value={code}>
-                      {jp ? m.jp : m.en}
-                    </option>
-                  ))}
-                  <option value="mixed">{t.mixed}</option>
-                </select>
-                <ChevronRight
-                  size={16}
-                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rotate-90 text-[var(--dim)]"
-                />
-              </label>
+          <section className="pt-7">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <h2 className="text-xl font-black">{t.newStories}</h2>
               <button
                 type="button"
-                aria-label={jp ? "並び順を切り替え" : "Toggle sort order"}
-                onClick={() => setSort(sort === "asc" ? "desc" : "asc")}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-sm font-bold shadow-sm"
+                onClick={() => {
+                  setTab("all");
+                  setScreen("list");
+                }}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-1 py-2 text-[13px] font-extrabold text-[var(--accent-strong)]"
               >
-                {sort === "asc" ? (
-                  <ArrowUpNarrowWide size={16} className="text-[var(--accent-strong)]" />
-                ) : (
-                  <ArrowDownNarrowWide size={16} className="text-[var(--accent-strong)]" />
-                )}
-                {sort === "asc" ? t.oldest : t.newest}
+                {t.viewAll}
+                <ChevronRight size={15} />
               </button>
+            </div>
+            {catalog.isPending ? (
+              <p className="py-16 text-center text-[var(--dim)]">{t.loading}</p>
+            ) : catalog.isError ? (
+              <div className="py-16 text-center">
+                <p className="text-[var(--dim)]">{t.loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => void catalog.refetch()}
+                  className="mt-4 rounded-full bg-[var(--accent)] px-5 py-2 font-bold text-white"
+                >
+                  {t.retry}
+                </button>
+              </div>
+            ) : newest.length === 0 ? (
+              <p className="py-16 text-center text-[var(--dim)]">{t.emptyCatalog}</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {newest.map((st) => (
+                  <StoryCard
+                    key={`${st.kind}:${st.storyKey}`}
+                    story={st}
+                    region={lang}
+                    isFav={favSet.has(st.storyKey)}
+                    episodesLabel={t.episodes}
+                    onOpen={() => openStory(st)}
+                    onToggleFav={() => toggleFav(st)}
+                    favLabel={jp ? "お気に入り" : "Favorite"}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {favSet.size > 0 && favPreview.length > 0 && (
+            <section className="pt-7">
+              <div className="mb-3.5 flex items-center justify-between gap-3">
+                <h2 className="text-xl font-black">
+                  {t.favs} ({favSet.size})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("fav");
+                    setScreen("list");
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-1 py-2 text-[13px] font-extrabold text-[var(--accent-strong)]"
+                >
+                  {t.viewAll}
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {favPreview.map((st) => (
+                  <StoryCard
+                    key={`${st.kind}:${st.storyKey}`}
+                    story={st}
+                    region={lang}
+                    isFav
+                    episodesLabel={t.episodes}
+                    onOpen={() => openStory(st)}
+                    onToggleFav={() => toggleFav(st)}
+                    favLabel={jp ? "お気に入り" : "Favorite"}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          <footer className="pt-9 text-center text-xs text-[var(--dim)]">
+            {jp
+              ? "ストーリー本文・音声・画像は、公開ソースからアクセスのたびにライブ取得します。"
+              : "Story text, audio and images are fetched live from public sources on every visit."}
+          </footer>
+        </main>
+        <BottomNav screen={screen} onNav={goNav} t={t} />
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------- settings
+  if (screen === "settings") {
+    const serverOptions = [
+      {
+        key: "jp" as Region,
+        badge: "JP",
+        title: t.jpServer,
+        desc: jp
+          ? "日本のサーバーで配信されているストーリーを表示します。"
+          : "Shows stories published on the Japanese server.",
+      },
+      {
+        key: "en" as Region,
+        badge: "EN",
+        title: t.globalServer,
+        desc: jp
+          ? "グローバル版サーバーで配信されているストーリーを表示します。"
+          : "Shows stories published on the global server.",
+      },
+    ];
+    const langOptions = [
+      {
+        key: "jp" as Region,
+        badge: "あ",
+        title: t.jpLang,
+        desc: jp
+          ? "ボタンや見出しなどの表示を日本語にします。"
+          : "Show buttons and headings in Japanese.",
+      },
+      {
+        key: "en" as Region,
+        badge: "A",
+        title: t.enLang,
+        desc: jp
+          ? "ボタンや見出しなどの表示を英語にします。"
+          : "Show buttons and headings in English.",
+      },
+    ];
+    const optionBtn = (
+      selected: boolean,
+      onClick: () => void,
+      badge: string,
+      title: string,
+      desc: string,
+      label: string,
+    ) => (
+      <button
+        key={title}
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        aria-label={label}
+        onClick={onClick}
+        className={`flex min-h-[92px] w-full items-center gap-3.5 rounded-[var(--radius)] border-2 p-[18px] text-left transition ${
+          selected
+            ? "border-[var(--accent)] bg-[#e0f5f2]"
+            : "border-[var(--border)] bg-[var(--surface)]"
+        }`}
+      >
+        <span className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--surface-2)] font-display text-sm font-extrabold ring-1 ring-[var(--border)]">
+          {badge}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold leading-snug">{title}</span>
+          <span className="mt-0.5 block text-xs leading-relaxed text-[var(--dim)]">
+            {desc}
+          </span>
+        </span>
+        <span
+          className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full border-2 ${
+            selected
+              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+              : "border-[var(--border)] text-transparent"
+          }`}
+        >
+          <Check size={14} strokeWidth={3} />
+        </span>
+      </button>
+    );
+    return (
+      <div className="min-h-screen bg-[var(--bg)]">
+        <TopBar screen={screen} onNav={goNav} jp={jp} t={t} />
+        <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-2 md:pb-16">
+          <div className="pt-8">
+            <h1 className="text-3xl font-black">{t.settings}</h1>
+            <p className="mt-2 max-w-[560px] text-[15px] text-[var(--dim)]">
+              {t.settingsDesc}
+            </p>
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 overflow-hidden rounded-[var(--radius)] bg-[var(--surface)] shadow-[var(--shadow)] ring-1 ring-[var(--border)] sm:grid-cols-2">
+            <div className="flex items-center gap-3.5 p-5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e0f5f2] text-[var(--accent-strong)]">
+                <Library size={21} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11px] font-extrabold tracking-[0.1em] text-[var(--dim)]">
+                  {t.currentServer}
+                </span>
+                <span className="block truncate text-base font-bold">
+                  {server === "jp" ? t.jpServer : t.globalServer}
+                </span>
+              </span>
+            </div>
+            <div className="flex items-center gap-3.5 border-t border-[var(--border)] p-5 sm:border-l sm:border-t-0">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e0f5f2] text-[var(--accent-strong)]">
+                <BookOpen size={21} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11px] font-extrabold tracking-[0.1em] text-[var(--dim)]">
+                  {t.currentLang}
+                </span>
+                <span className="block truncate text-base font-bold">
+                  {lang === "jp" ? t.jpLang : t.enLang}
+                </span>
+              </span>
             </div>
           </div>
 
-          <nav
-            className="mt-4 flex gap-2"
-            aria-label={jp ? "ストーリーの種類" : "Story type"}
-          >
-            {(
-              [
-                { key: "event", label: t.events, icon: Library },
-                { key: "unit", label: t.units, icon: BookOpen },
-                { key: "fav", label: `${t.favs} (${favSet.size})`, icon: Star },
-              ] as const
-            ).map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={tab === key}
-                onClick={() => setTab(key)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 font-display text-sm font-extrabold transition sm:px-4 ${
-                  tab === key
-                    ? "bg-white text-[#008fc4] shadow"
-                    : "bg-white/25 text-white backdrop-blur hover:bg-white/40"
-                }`}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            ))}
-          </nav>
-        </div>
-      </header>
+          <section className="pt-7">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <h2 className="text-[17px] font-black">{t.serverLabel}</h2>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t.serverLabel}>
+              {serverOptions.map((o) =>
+                optionBtn(
+                  server === o.key,
+                  () => setServer(o.key),
+                  o.badge,
+                  o.title,
+                  o.desc,
+                  o.title,
+                ),
+              )}
+            </div>
+          </section>
 
-      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-5">
+          <section className="pt-7">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <h2 className="text-[17px] font-black">{t.langLabel}</h2>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t.langLabel}>
+              {langOptions.map((o) =>
+                optionBtn(
+                  lang === o.key,
+                  () => setLang(o.key),
+                  o.badge,
+                  o.title,
+                  o.desc,
+                  o.title,
+                ),
+              )}
+            </div>
+          </section>
+
+          <p className="mt-6 text-center text-xs leading-relaxed text-[var(--dim)]">
+            {t.serverNote}
+            <br />
+            {t.langNote}
+          </p>
+        </main>
+        <BottomNav screen={screen} onNav={goNav} t={t} />
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------- library
+  const listTitle =
+    tab === "fav" ? t.favs : tab === "event" ? t.events : tab === "unit" ? t.units : t.library;
+  const unitChipDefs: { code: string; label: string; color: string }[] = [
+    { code: "all", label: t.allUnits, color: "#7a8199" },
+    ...Object.entries(UNITS).map(([code, m]) => ({
+      code,
+      label: jp ? m.jp : m.en,
+      color: m.color,
+    })),
+    { code: "mixed", label: t.mixed, color: "#64798a" },
+  ];
+  return (
+    <div className="min-h-screen bg-[var(--bg)]">
+      <TopBar screen={screen} onNav={goNav} jp={jp} t={t} />
+      <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 md:pb-16 sm:px-8">
+        <div className="flex items-end justify-between gap-3">
+          <h1 className="text-3xl font-black">{listTitle}</h1>
+          <p className="shrink-0 text-[13px] font-bold text-[var(--dim)]">
+            {jp ? `${listForTab.length} 件` : `${listForTab.length} stories`}
+          </p>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <label className="relative flex min-w-0 flex-1 items-center gap-2.5 rounded-full bg-[var(--surface)] py-1.5 pl-[18px] pr-4 shadow-[var(--shadow)] ring-1 ring-[var(--border)]">
+            <Search size={19} className="pointer-events-none shrink-0 text-[var(--dim)]" />
+            <input
+              type="search"
+              aria-label={t.searchPh}
+              placeholder={t.searchPh}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-[var(--dim)]"
+            />
+          </label>
+          <div className="flex shrink-0 items-center gap-2">
+            <div
+              className="flex rounded-full bg-[var(--surface)] p-[3px] ring-1 ring-[var(--border)]"
+              role="group"
+              aria-label={jp ? "種類" : "Type"}
+            >
+              {(
+                [
+                  { key: "all", label: t.allTypes },
+                  { key: "event", label: t.events },
+                  { key: "unit", label: t.units },
+                ] as const
+              ).map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={tab === key}
+                  onClick={() => setTab(key)}
+                  className={`min-h-[38px] whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-bold transition sm:px-4 ${
+                    tab === key
+                      ? "bg-[var(--violet-soft)] text-[var(--violet)]"
+                      : "text-[var(--dim)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-label={jp ? "並び順を切り替え" : "Toggle sort order"}
+              onClick={() => setSort(sort === "asc" ? "desc" : "asc")}
+              className="inline-flex min-h-12 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface)] px-4 py-2.5 text-sm font-bold shadow-[var(--shadow)] ring-1 ring-[var(--border)]"
+            >
+              {sort === "asc" ? (
+                <ArrowUpNarrowWide size={16} className="text-[var(--accent-strong)]" />
+              ) : (
+                <ArrowDownNarrowWide size={16} className="text-[var(--accent-strong)]" />
+              )}
+              {sort === "asc" ? t.oldest : t.newest}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={t.allUnits}>
+          {unitChipDefs.map((c) => (
+            <button
+              key={c.code}
+              type="button"
+              aria-pressed={unitFilter === c.code}
+              onClick={() => setUnitFilter(c.code)}
+              className={`inline-flex min-h-10 items-center gap-[7px] whitespace-nowrap rounded-full px-[15px] py-2 text-[13px] font-bold ring-1 transition ${
+                unitFilter === c.code
+                  ? "bg-[var(--text)] text-white ring-[var(--text)]"
+                  : "bg-[var(--surface)] text-[var(--text)] ring-[var(--border)]"
+              }`}
+            >
+              <span
+                className="h-[9px] w-[9px] shrink-0 rounded-full"
+                style={{ background: unitFilter === c.code ? "#fff" : c.color }}
+              />
+              {c.label}
+            </button>
+          ))}
+        </div>
+
         {catalog.isPending ? (
           <p className="py-16 text-center text-[var(--dim)]">{t.loading}</p>
         ) : catalog.isError ? (
@@ -679,28 +1282,26 @@ export function App() {
             {tab === "fav" && favSet.size === 0 ? t.noFav : t.noResults}
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {listForTab.map((s) => (
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {listForTab.map((st) => (
               <StoryCard
-                key={`${s.kind}:${s.storyKey}`}
-                story={s}
-                region={region}
-                isFav={favSet.has(s.storyKey)}
+                key={`${st.kind}:${st.storyKey}`}
+                story={st}
+                region={lang}
+                isFav={favSet.has(st.storyKey)}
                 episodesLabel={t.episodes}
-                onOpen={() => {
-                  setSelectedKey(s.storyKey);
-                  setEpisodeIdx(null);
-                  setContinuous(false);
-                }}
-                onToggleFav={() => toggleFav(s)}
+                onOpen={() => openStory(st)}
+                onToggleFav={() => toggleFav(st)}
                 favLabel={jp ? "お気に入り" : "Favorite"}
               />
             ))}
           </div>
         )}
       </main>
+      <BottomNav screen={screen} onNav={goNav} t={t} />
     </div>
   );
+
 }
 
 // Remote asset URLs (sekai.best CDN, GitHub raw) do not load directly inside
@@ -883,10 +1484,10 @@ function FavButton({
       }}
       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-[var(--border)] transition hover:scale-105"
     >
-      <Star
+      <Heart
         size={20}
-        style={{ color: active ? "var(--star)" : "#b8c9d4" }}
-        fill={active ? "var(--star)" : "none"}
+        style={{ color: active ? "var(--pink)" : "#b8c9d4" }}
+        fill={active ? "var(--pink)" : "none"}
       />
     </button>
   );
@@ -913,7 +1514,7 @@ function StoryCard({
   const thumbSrc = story.bannerUrl ?? story.episodes[0]?.imageUrl ?? null;
   return (
     <article
-      className="relative flex cursor-pointer flex-col overflow-hidden rounded-[var(--radius)] bg-[var(--surface)] shadow-sm ring-1 ring-[var(--border)] transition hover:shadow-md"
+      className="relative flex h-full cursor-pointer flex-col overflow-hidden rounded-[var(--radius)] bg-[var(--surface)] shadow-[var(--shadow)] ring-1 ring-[var(--border)] transition hover:shadow-md"
       onClick={onOpen}
     >
       <Thumb
@@ -1075,6 +1676,7 @@ function Reader({
   episode,
   episodeIdx,
   region,
+  lang,
   isFav,
   onToggleFav,
   onBack,
@@ -1086,6 +1688,7 @@ function Reader({
   episode: Episode;
   episodeIdx: number;
   region: Region;
+  lang: Region;
   isFav: boolean;
   onToggleFav: () => void;
   onBack: () => void;
@@ -1952,7 +2555,7 @@ function Reader({
     return map;
   }, [scenario.data]);
 
-  const jp = region === "jp";
+  const jp = lang === "jp";
   const meta = unitMeta(story.unit);
   const autoActive = status === "playing" || status === "paused";
   const talkCount = lines.length;
@@ -2016,7 +2619,7 @@ function Reader({
         ) : (
           <>
             <div
-              className="sticky top-2 z-20 mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-4 shadow-md ring-1 ring-[var(--border)]"
+              className="sticky top-2 z-20 mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lg)] ring-1 ring-[var(--border)]"
               role="group"
               aria-label={t.audioLabel}
             >
@@ -2294,12 +2897,12 @@ function Reader({
           </>
         )}
 
-        <div className="mt-10 flex items-center justify-between gap-3 border-t border-[var(--border)] pt-5">
+        <div className="mt-10 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-5">
           {onPrev ? (
             <button
               type="button"
               onClick={onPrev}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-4 py-2.5 text-sm font-bold shadow-sm ring-1 ring-[var(--border)]"
+              className="inline-flex w-full items-center justify-center gap-1 whitespace-nowrap rounded-full bg-[var(--surface)] px-4 py-2.5 text-sm font-bold shadow-sm ring-1 ring-[var(--border)]"
             >
               <ChevronLeft size={16} /> {t.prevEp}
               <span className="hidden max-w-[10rem] truncate font-normal text-[var(--dim)] sm:inline">
@@ -2313,7 +2916,7 @@ function Reader({
             <button
               type="button"
               onClick={onNext}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-white shadow-sm"
+              className="inline-flex w-full items-center justify-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-white shadow-sm"
             >
               <span className="hidden max-w-[10rem] truncate font-normal text-white/85 sm:inline">
                 {story.episodes[episodeIdx + 1]?.title}
@@ -2356,6 +2959,7 @@ interface EpProgress {
 function ContinuousReader({
   story,
   region,
+  lang,
   isFav,
   onToggleFav,
   onBack,
@@ -2363,12 +2967,13 @@ function ContinuousReader({
 }: {
   story: Story;
   region: Region;
+  lang: Region;
   isFav: boolean;
   onToggleFav: () => void;
   onBack: () => void;
   t: ReaderT;
 }) {
-  const jp = region === "jp";
+  const jp = lang === "jp";
   const meta = unitMeta(story.unit);
   const episodeCount = story.episodes.length;
 
@@ -3233,12 +3838,12 @@ function ContinuousReader({
             {story.title}
           </h1>
           <div className="mt-2">
-            <UnitChips story={story} region={region} detail />
+            <UnitChips story={story} region={lang} detail />
           </div>
         </div>
 
         <div
-          className="sticky top-2 z-20 mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-4 shadow-md ring-1 ring-[var(--border)]"
+          className="sticky top-2 z-20 mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lg)] ring-1 ring-[var(--border)]"
           role="group"
           aria-label={t.audioLabel}
         >
@@ -3433,7 +4038,7 @@ function ContinuousReader({
             key={ep.scenarioId}
             story={story}
             episode={ep}
-            region={region}
+            lang={lang}
             data={episodesData[epIdx] ?? null}
             isPending={scenarioQueries[epIdx]?.isPending ?? true}
             isError={scenarioQueries[epIdx]?.isError ?? false}
@@ -3469,7 +4074,7 @@ function ContinuousReader({
 function ContinuousEpisodeSection({
   story,
   episode,
-  region,
+  lang,
   data,
   isPending,
   isError,
@@ -3487,7 +4092,7 @@ function ContinuousEpisodeSection({
 }: {
   story: Story;
   episode: Episode;
-  region: Region;
+  lang: Region;
   data: ScenarioData | null;
   isPending: boolean;
   isError: boolean;
@@ -3503,7 +4108,7 @@ function ContinuousEpisodeSection({
   registerLine: (lineIdx: number, el: HTMLElement | null) => void;
   t: ReaderT;
 }) {
-  const jp = region === "jp";
+  const jp = lang === "jp";
   const meta = unitMeta(story.unit);
   const lines = data?.lines ?? [];
 

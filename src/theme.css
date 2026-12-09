@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;600;700;800&display=swap');
 @import "tailwindcss";
 @import "tailwindcss-safe-area";
 
@@ -21,22 +21,31 @@
   --text-4xl--line-height: 40px;
   --text-5xl: 48px;
   --text-5xl--line-height: 52px;
-  --font-display: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", system-ui, sans-serif;
+  --font-display: "Outfit", "Noto Sans JP", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
 }
 
 :root {
   color-scheme: light;
-  --bg: #fbfdfe;
+  /* Mock redesign tokens: bright, calm, white-based with unit-color gradients. */
+  --bg: #f5f6fa;
   --surface: #ffffff;
-  --surface-soft: #eef7fa;
-  --text: #22303c;
-  --dim: #64798a;
-  --border: #dcecf2;
-  --accent: #00a8dd;
-  --accent-strong: #008fc4;
+  --surface-soft: #eef0f7;
+  --surface-2: #f8f9fc;
+  --text: #1c2333;
+  --dim: #7a8199;
+  --border: #e6e8f0;
+  --accent: #0ea99b;
+  --accent-strong: #0b857a;
   --on-accent: #ffffff;
-  --star: #ffb300;
-  --radius: 16px;
+  --violet: #6c5ce7;
+  --violet-soft: #ece9ff;
+  --pink: #e85d8a;
+  --pink-soft: #fdeef3;
+  --star: #e85d8a;
+  --radius: 20px;
+  --radius-s: 14px;
+  --shadow: 0 8px 30px rgba(28, 35, 51, 0.07);
+  --shadow-lg: 0 16px 40px rgba(28, 35, 51, 0.1);
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface-soft);
   --space-muted: var(--dim);
@@ -44,14 +53,22 @@
   --space-accent: var(--accent);
 }
 
-/* Phone tap targets: at least 32px tall. */
+/* Phone tap targets: at least 32px tall. Primary buttons use 44px+. */
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
     min-height: 2rem;
   }
   body {
-    font-family: system-ui, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    font-family: "Noto Sans JP", system-ui, "Hiragino Kaku Gothic ProN", sans-serif;
     color: var(--text);
     background: var(--bg);
+  }
+  /* Headings balance across lines instead of breaking awkwardly. */
+  h1, h2, h3 {
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+  p, span {
+    overflow-wrap: break-word;
   }
 }
